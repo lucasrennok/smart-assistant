@@ -1,7 +1,7 @@
 """Comandos locais em português (rápidos e sem gastar IA).
 
 Hora, data, alarmes, timers, cronômetro, lembretes, agenda, resumo do dia, clima,
-listas (compras/afazeres), música, volume e "parar".
+listas (compras/afazeres), notas, casa inteligente, anúncios, música, volume e "parar".
 O que não for reconhecido aqui vai para a IA (com ferramentas).
 """
 import re
@@ -9,7 +9,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from . import agenda, calendario, cronometro, db, lists, weather
+from . import agenda, calendario, cronometro, db, home, lists, notes, weather
 
 UNITS = {"zero": 0, "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5,
          "seis": 6, "sete": 7, "oito": 8, "nove": 9}
@@ -178,6 +178,12 @@ MUSIC_WORDS = r"(musicas?|som|radio|playlist|album|banda|cancao|cancoes|funk|rap
 
 def music_intent(tx: Text) -> IntentResult | None:
     b = tx.base
+    # timer de sono: "desliga a música em 30 minutos", "para de tocar daqui a 20 minutos"
+    if re.match(rf"^(para|pare|parar|desliga|desligue|encerra)\s+(a |o |de )?({MUSIC_WORDS}|tocar)\b", b):
+        seconds = find_duration(tx.t)
+        if seconds:
+            return IntentResult(f"Ok, desligo a música em {cronometro.spoken(seconds)}.",
+                                {"music": {"cmd": "sleep", "seconds": seconds}})
     if re.match(rf"^(para|pare|parar|desliga|desligue|chega de|encerra)\s+(a |o |de )?{MUSIC_WORDS}\b", b):
         return IntentResult("", {"music": {"cmd": "stop"}})
     if re.match(r"^(pausa|pause|pausar)\b", b):
@@ -194,7 +200,12 @@ def music_intent(tx: Text) -> IntentResult | None:
         if verb not in ("toca", "toque", "tocar", "play") and not re.search(rf"\b{MUSIC_WORDS}\b", rest):
             return None
         query = _slice(tx, m, 2)
-        return IntentResult("", {"music": {"cmd": "play", "query": query}})
+        actions = {"music": {"cmd": "play", "query": query}}
+        sleep = re.search(r"\s+(?:por|durante)\s+(.+?(?:minutos?|horas?|meia hora))$", query)
+        if sleep and find_duration(words_to_digits(strip_accents(sleep.group(1)))):
+            actions["music"]["query"] = query[:sleep.start()].strip()
+            actions["music"]["sleep"] = find_duration(words_to_digits(strip_accents(sleep.group(1))))
+        return IntentResult("", actions)
     return None
 
 
@@ -394,6 +405,58 @@ def alarms_intent(tx: Text, device_id: str | None) -> IntentResult | None:
     return None
 
 
+# ---------------------------------------------------------------- notas
+
+def notes_intent(tx: Text) -> IntentResult | None:
+    b = tx.base
+    m = re.match(r"^(?:lembra|lembre|lembrar|guarda|guarde|grava|grave|memoriza|memorize|anota|anote|salva|salve)"
+                 r"\s+(?:(?:se|de|ai|isso)\s+)?que\s+(?!(?:eu\s+)?(?:preciso|tenho que|tenho de)\b)(.+)$", b)
+    if m:
+        notes.add(_slice(tx, m, 1))
+        return IntentResult("Ok, vou lembrar disso.")
+    m = re.match(r"^(?:esquece|esqueca|apaga|apague)\s+(?:a nota\s+|que\s+|sobre\s+|o que eu disse sobre\s+)(.+)$", b)
+    if m:
+        note = notes.forget(_slice(tx, m, 1))
+        return IntentResult("Pronto, esqueci." if note else "Não achei nenhuma nota sobre isso.")
+    if re.search(r"\b(quais (sao )?(as )?(minhas )?notas|o que eu (te )?pedi (pra|para) (voce )?lembrar|o que voce lembra)\b", b):
+        m = re.search(r"\b(?:sobre|de|do|da)\s+(.+)$", b)
+        found = notes.search(_slice(tx, m, 1)) if m else notes.all_notes()
+        if not found:
+            return IntentResult("Não tenho nada anotado sobre isso." if m else "Você ainda não me pediu para lembrar de nada.")
+        textos = [n["text"] for n in found[:5]]
+        return IntentResult("Você me disse que " + "; e que ".join(textos) + ".")
+    return None
+
+
+# ---------------------------------------------------------------- casa inteligente
+
+async def home_intent(tx: Text) -> IntentResult | None:
+    if not home.devices():
+        return None
+    m = re.match(r"^(liga|ligue|ligar|acende|acenda|acender|abre|abra|abrir|desliga|desligue|desligar|apaga|apague|"
+                 r"apagar|fecha|feche|fechar)\s+(?:o |a |os |as |todas as |todos os )?(.+)$", tx.base)
+    if not m:
+        return None
+    target = _slice(tx, m, 2)
+    if not home.find(target):
+        return None
+    on = m.group(1).startswith(("lig", "acend", "abr"))
+    return IntentResult(await home.control(target, on))
+
+
+# ---------------------------------------------------------------- anúncio
+
+def announce_intent(tx: Text) -> IntentResult | None:
+    m = re.match(r"^(?:avisa|avise|anuncia|anuncie|fala|fale|diz|diga)\s+(?:pra |para )?(?:todo mundo|todos|"
+                 r"a casa toda|na casa toda|em todos os aparelhos|em todos|em casa)\s+(?:que\s+)?(.+)$", tx.base)
+    if not m:
+        m = re.match(r"^(?:anuncia|anuncie|faz um anuncio|faca um anuncio)\s+(?:que\s+|:\s*)?(.+)$", tx.base)
+    if m:
+        text = _slice(tx, m, 1)
+        return IntentResult("Anunciado.", {"announce": text[:1].upper() + text[1:]})
+    return None
+
+
 # ---------------------------------------------------------------- principal
 
 async def parse(text: str, device_id: str | None = None) -> IntentResult | None:
@@ -438,11 +501,23 @@ async def parse(text: str, device_id: str | None = None) -> IntentResult | None:
     if result:
         return result
 
+    result = notes_intent(tx)
+    if result:
+        return result
+
     result = alarms_intent(tx, device_id)
     if result:
         return result
 
+    result = await home_intent(tx)
+    if result:
+        return result
+
     result = lists_intent(tx)
+    if result:
+        return result
+
+    result = announce_intent(tx)
     if result:
         return result
 
