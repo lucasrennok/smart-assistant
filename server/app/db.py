@@ -12,7 +12,7 @@ _lock = threading.RLock()
 _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
 _conn.row_factory = sqlite3.Row
 
-SECRET_KEYS = {"llm_api_key", "stt_api_key", "gcal_service_account"}
+SECRET_KEYS = {"llm_api_key", "stt_api_key", "gcal_service_account", "telegram_token", "ha_token", "mqtt_password"}
 MASK = "••••••••"
 
 DEFAULT_SETTINGS = {
@@ -32,12 +32,15 @@ DEFAULT_SETTINGS = {
     "llm_model": "llama-3.3-70b-versatile",
     "web_search": True,
     # Voz
+    "tts_engine": "auto",             # edge | piper | auto (Edge e, sem internet, Piper)
     "tts_voice": "pt-BR-FranciscaNeural",
     "tts_rate": "+0%",
+    "piper_model_path": "models/piper/pt_BR-faber-medium.onnx",
     # Detecção de fim de fala
     "vad_threshold": 600,
     "silence_ms": 1100,
     "max_command_s": 10,
+    "follow_up": True,                # volta a ouvir quando a resposta termina em pergunta
     # Padrões para dispositivos novos
     "default_volume": 70,
     "default_mode": "button",
@@ -54,6 +57,27 @@ DEFAULT_SETTINGS = {
     # Música
     "music_folder": "musicas",
     "radios": "",                     # uma por linha: Nome=URL
+    # Modo noite
+    "night_enabled": False,
+    "night_start": "22:00",
+    "night_end": "07:00",
+    "night_volume": 25,
+    "night_led": False,               # LED ligado no modo noite?
+    "alarm_volume": 80,
+    # Casa inteligente
+    "home_devices": [],               # [{name, type, on, off}]
+    "ha_url": "",
+    "ha_token": "",
+    "mqtt_host": "",
+    "mqtt_port": 1883,
+    "mqtt_user": "",
+    "mqtt_password": "",
+    # Rotinas: [{name, phrases: [...], time: "HH:MM" | "", days: [0..6]}]
+    "routines": [],
+    # Telegram
+    "telegram_token": "",
+    "telegram_chats": "",             # IDs autorizados, separados por vírgula
+    "telegram_notify": True,          # mandar alarmes/lembretes para o Telegram
 }
 
 DEFAULT_DEVICE = {"name": "", "mode": None, "volume": None, "led": True, "mic_gain": 16}
@@ -101,6 +125,11 @@ def _init():
                 list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
                 text TEXT NOT NULL,
                 done INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                text TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS devices (
