@@ -75,7 +75,7 @@ def find_time(t: str):
             r"\b(\d{1,2})\s*(?::|h)\s*(\d{2})\b",
             r"\b(\d{1,2})\s*(?:horas?\s*)?e\s*(meia|\d{1,2})\b(?!\s*segundos?)",
             r"\b(\d{1,2})\s*(?:h|horas?)\b",
-            r"\b(?:as|a|pras|pra|para as)\s+(\d{1,2})\b",
+            r"\b(?:as|a|das|pras|pra|para as)\s+(\d{1,2})\b",
         ]
         for pat in patterns:
             m = re.search(pat, t)
