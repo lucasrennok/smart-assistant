@@ -8,7 +8,7 @@ import time
 
 from fastapi import WebSocket
 
-from . import assistant, db, music, services
+from . import agenda, assistant, db, music, services
 
 log = logging.getLogger("assistente")
 
@@ -53,6 +53,12 @@ class Device:
         self.music_resume = asyncio.Event()
         self.music_resume.set()
         self.music_skip = False
+        self.music_sleep_at = 0.0      # time.monotonic() em que a música deve parar (0 = sem timer)
+        self.listen_timeout = 6.0
+        self.last_config = ""
+        self.last_schedule = ""
+        self.server_host = ws.headers.get("host", "")
+        self.ota_status = ""
 
     # ---------- envio ----------
     async def send_json(self, obj: dict):
@@ -66,18 +72,42 @@ class Device:
     def settings(self) -> dict:
         return db.get_device(self.id)
 
-    async def push_config(self):
+    def effective_config(self) -> dict:
+        """Ajustes do aparelho com o modo noite aplicado."""
         cfg = self.settings()
-        await self.send_json({"type": "config", "mode": cfg["mode"], "volume": cfg["volume"],
-                              "led": cfg["led"], "mic_gain": cfg["mic_gain"], "name": cfg["name"]})
+        s = db.get_settings()
+        night = is_night()
+        volume = min(cfg["volume"], int(s["night_volume"])) if night else cfg["volume"]
+        led = cfg["led"] and (not night or bool(s["night_led"]))
+        return {"type": "config", "mode": cfg["mode"], "volume": volume, "led": led, "night": night,
+                "alarm_volume": int(s["alarm_volume"]), "mic_gain": cfg["mic_gain"], "name": cfg["name"]}
+
+    async def push_config(self, only_if_changed: bool = False):
+        cfg = self.effective_config()
+        key = json.dumps(cfg, sort_keys=True)
+        if only_if_changed and key == self.last_config:
+            return
+        self.last_config = key
+        await self.send_json(cfg)
+
+    async def push_schedule(self, only_if_changed: bool = False):
+        """Manda os próximos alarmes para o ESP32 tocar sozinho se perder o servidor."""
+        items = [a for a in agenda.alarm_schedule()
+                 if not a.get("device_id") or a.get("device_id") == self.id]
+        key = json.dumps(items)
+        if only_if_changed and key == self.last_schedule:
+            return
+        self.last_schedule = key
+        await self.send_json({"type": "alarms", "now": int(time.time()), "items": items})
 
     async def set_state(self, state: str):
         self.state = state
         await self.send_json({"type": "state", "state": state})
 
     # ---------- escuta ----------
-    async def start_listening(self):
+    async def start_listening(self, timeout: float = 6.0):
         self.buffer.clear()
+        self.listen_timeout = timeout
         self.listen_started = time.time()
         self.speech_started = False
         self.speech_ms = self.silence_ms = 0.0
@@ -127,7 +157,7 @@ class Device:
             await self.finish_listening()
         elif elapsed >= float(s["max_command_s"]):
             await self.finish_listening()
-        elif not self.speech_started and elapsed > 6:
+        elif not self.speech_started and elapsed > self.listen_timeout:
             log.info("[%s] ninguém falou, voltando a esperar", self.id)
             await self.set_state("idle")
 
@@ -152,6 +182,9 @@ class Device:
                 return  # a ação (ex.: música) já assumiu o aparelho
             if reply:
                 await self.speak(reply)
+                # conversa contínua: se a resposta foi uma pergunta, já volta a ouvir
+                if reply.rstrip().endswith("?") and db.get_setting("follow_up"):
+                    await self.start_listening(timeout=4.0)
             else:
                 await self.set_state("idle")
         except asyncio.CancelledError:
@@ -163,8 +196,7 @@ class Device:
     # ---------- fala ----------
     async def speak(self, text: str, fallback_ok: bool = True):
         try:
-            mp3 = await services.tts_mp3(text)
-            pcm = await asyncio.to_thread(services.mp3_to_pcm, mp3)
+            pcm = await services.tts_pcm(text)
         except Exception as exc:
             log.error("TTS falhou: %s", exc)
             await self.send_json({"type": "beep", "kind": "error"})
@@ -186,24 +218,25 @@ class Device:
             await self.send_json({"type": "state", "state": "idle"})
 
     # ---------- música ----------
-    async def play_music(self, query: str) -> str | None:
+    async def play_music(self, query: str, intro: str = "", sleep_s: int = 0) -> str | None:
         """Procura e começa a tocar. Retorna mensagem de erro (para falar) ou None."""
         try:
             tracks, origem = await music.resolve(query)
         except RuntimeError as exc:
-            return str(exc)
+            return f"{intro} {exc}".strip()
         self.music_queue = tracks
-        self.run(self._music_loop(announce=True))
+        self.music_sleep_at = time.monotonic() + sleep_s if sleep_s else 0.0
+        self.run(self._music_loop(announce=True, intro=intro))
         return None
 
-    async def _music_loop(self, announce: bool):
+    async def _music_loop(self, announce: bool, intro: str = ""):
         try:
             first = True
             while self.music_queue:
                 track = self.music_queue.pop(0)
                 self.music_title = track.title
                 if announce and first:
-                    await self.speak(f"Tocando {track.title}.")
+                    await self.speak(f"{intro} Tocando {track.title}.".strip())
                 first = False
                 await self.stream_music(track)
         finally:
@@ -231,6 +264,11 @@ class Device:
         try:
             started, sent = time.monotonic(), 0.0
             while not self.music_skip:
+                if self.music_sleep_at and time.monotonic() >= self.music_sleep_at:
+                    log.info("[%s] timer de sono: parando a música", self.id)
+                    self.music_queue = []
+                    self.music_sleep_at = 0.0
+                    break
                 if not self.music_resume.is_set():
                     await self.send_json({"type": "audio_end"})
                     await self.set_state("paused")
@@ -294,6 +332,9 @@ class Device:
                 self.run(self._after_alarm(info))
         elif kind == "stop":
             await self.stop_activity()
+        elif kind == "ota_result":
+            self.ota_status = "ok" if msg.get("ok") else f"erro: {msg.get('error', '')}"
+            log.info("[%s] atualização de firmware: %s", self.id, self.ota_status)
 
 
     async def _after_alarm(self, info: dict):
@@ -355,6 +396,14 @@ async def apply_actions(actions: dict, device_id: str | None) -> str | None:
             if dev.music_active() or dev.state != "listening":
                 await dev.stop_activity()
 
+    if actions.get("announce"):
+        text = actions["announce"]
+        for dev in list(DEVICES.values()):
+            dev.run(dev.speak(f"Aviso: {text}"))
+        telegram_notify(f"📢 {text}")
+        if not DEVICES:
+            override = "Não tem nenhum alto-falante conectado para anunciar."
+
     cmd = actions.get("music")
     if cmd:
         if not targets:
@@ -363,9 +412,14 @@ async def apply_actions(actions: dict, device_id: str | None) -> str | None:
         dev = targets[0]
         kind = cmd.get("cmd")
         if kind == "play":
-            override = await dev.play_music(cmd.get("query", ""))
+            override = await dev.play_music(cmd.get("query", ""), cmd.get("intro", ""), int(cmd.get("sleep") or 0))
             if override is None:
                 override = ""  # o próprio aparelho anuncia o que vai tocar
+        elif kind == "sleep":
+            if dev.music_active():
+                dev.music_sleep_at = time.monotonic() + int(cmd.get("seconds") or 0)
+            else:
+                override = "Não tem música tocando agora."
         elif kind == "stop":
             await dev.stop_activity()
             override = ""
@@ -387,8 +441,26 @@ async def apply_actions(actions: dict, device_id: str | None) -> str | None:
     return override
 
 
+def is_night() -> bool:
+    s = db.get_settings()
+    if not s["night_enabled"]:
+        return False
+    now = db.now().strftime("%H:%M")
+    start, end = s["night_start"], s["night_end"]
+    return start <= now < end if start <= end else (now >= start or now < end)
+
+
+def telegram_notify(text: str):
+    from . import telegram_bot
+    telegram_bot.notify(text)
+
+
 async def ring_alarm(alarm: dict):
     RINGING[alarm["id"]] = {"label": alarm["label"], "kind": alarm["kind"], "since": time.time()}
+    if alarm["kind"] == "timer":
+        telegram_notify(f"⏱ Timer acabou{': ' + alarm['label'] if alarm['label'] else ''}")
+    else:
+        telegram_notify(f"⏰ Alarme {alarm.get('time') or ''}{': ' + alarm['label'] if alarm['label'] else ''}")
     targets = [DEVICES[alarm["device_id"]]] if alarm.get("device_id") in DEVICES else list(DEVICES.values())
     for dev in targets:
         if dev.music_active() or dev.state == "speaking":
@@ -419,6 +491,7 @@ def status_list() -> list:
         cfg["online"] = dev is not None
         if dev:
             cfg.update({"state": dev.state, "ip": dev.ip, "fw": dev.fw, "music": dev.music_title,
+                        "ota": dev.ota_status, "night": is_night(),
                         "last_text": dev.last_text, "last_reply": dev.last_reply})
         result.append(cfg)
     return result
