@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <title>Assistente ESP32</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Login -->
+  <section id="login" class="login hidden">
+    <div class="login-card">
+      <div class="orb small"></div>
+      <h1>Assistente ESP32</h1>
+      <p>Cole o <b>ADMIN_TOKEN</b> que aparece no terminal do servidor.</p>
+      <form id="login-form">
+        <input id="login-token" type="password" placeholder="ADMIN_TOKEN" autocomplete="current-password" required>
+        <button class="btn primary" type="submit">Entrar</button>
+      </form>
+      <p id="login-error" class="error"></p>
+    </div>
+  </section>
+
+  <div id="app" class="app hidden">
+    <!-- Alarme tocando -->
+    <div id="ringing" class="ringing hidden">
+      <span class="ring-icon">⏰</span>
+      <span id="ringing-text">Alarme</span>
+      <button id="ringing-stop" class="btn">Parar</button>
+    </div>
+
+    <nav class="tabs">
+      <div class="brand"><div class="orb tiny"></div><span id="brand-name">Assistente</span></div>
+      <button class="tab active" data-tab="assistant"><span>🎙️</span><b>Assistente</b></button>
+      <button class="tab" data-tab="alarms"><span>⏰</span><b>Alarmes</b></button>
+      <button class="tab" data-tab="events"><span>📅</span><b>Agenda</b></button>
+      <button class="tab" data-tab="lists"><span>📝</span><b>Listas</b></button>
+      <button class="tab" data-tab="devices"><span>📡</span><b>Aparelhos</b></button>
+      <button class="tab" data-tab="settings"><span>⚙️</span><b>Ajustes</b></button>
+    </nav>
+
+    <main>
+      <!-- Assistente -->
+      <section id="tab-assistant" class="panel active">
+        <header class="panel-head">
+          <h2>Assistente</h2>
+          <div id="status-pills" class="pills"></div>
+        </header>
+        <div id="chat" class="chat"></div>
+        <div class="composer">
+          <div class="reply-target">
+            <label for="reply-on">Responder em</label>
+            <select id="reply-on"><option value="">Este aparelho</option></select>
+          </div>
+          <form id="ask-form" class="ask-row">
+            <button id="mic" type="button" class="mic" title="Toque para falar">
+              <span class="mic-ring"></span>🎤
+            </button>
+            <input id="ask-text" placeholder="Pergunte qualquer coisa…" autocomplete="off">
+            <button class="btn primary" type="submit">Enviar</button>
+          </form>
+          <p id="mic-hint" class="hint"></p>
+        </div>
+      </section>
+
+      <!-- Alarmes -->
+      <section id="tab-alarms" class="panel">
+        <header class="panel-head"><h2>Alarmes e timers</h2></header>
+        <form id="alarm-form" class="card form-grid">
+          <div class="seg" id="alarm-kind">
+            <button type="button" class="active" data-kind="alarm">Alarme</button>
+            <button type="button" data-kind="timer">Timer</button>
+          </div>
+          <label class="kind-alarm">Horário <input id="alarm-time" type="time" value="07:00"></label>
+          <label class="kind-alarm">Data (opcional) <input id="alarm-date" type="date"></label>
+          <div class="kind-alarm days" id="alarm-days"></div>
+          <label class="kind-timer hidden">Minutos <input id="timer-min" type="number" min="0" value="5"></label>
+          <label class="kind-timer hidden">Segundos <input id="timer-sec" type="number" min="0" max="59" value="0"></label>
+          <label class="wide">Nome / lembrete <input id="alarm-label" placeholder="Ex.: academia"></label>
+          <button class="btn primary wide" type="submit">Adicionar</button>
+        </form>
+        <div id="alarm-list" class="list"></div>
+      </section>
+
+      <!-- Agenda -->
+      <section id="tab-events" class="panel">
+        <header class="panel-head"><h2>Agenda</h2><span id="event-source" class="pill"></span></header>
+        <form id="event-form" class="card form-grid">
+          <label class="wide">Compromisso <input id="event-title" required placeholder="Ex.: Prova de cripto"></label>
+          <label>Quando <input id="event-start" type="datetime-local" required></label>
+          <label>Duração (min) <input id="event-duration" type="number" min="5" value="60"></label>
+          <label>Avisar antes (min) <input id="event-remind" type="number" min="0" placeholder="padrão dos ajustes"></label>
+          <label class="wide">Notas <input id="event-notes" placeholder="opcional"></label>
+          <button class="btn primary wide" type="submit">Adicionar</button>
+        </form>
+        <div id="event-list" class="list"></div>
+      </section>
+
+      <!-- Listas -->
+      <section id="tab-lists" class="panel">
+        <header class="panel-head"><h2>Listas</h2></header>
+        <form id="list-form" class="card ask-row">
+          <input id="list-name" placeholder="Nova lista (ex.: viagem)" required>
+          <button class="btn primary" type="submit">Criar</button>
+        </form>
+        <div id="lists" class="lists-grid"></div>
+        <p class="hint">Por voz: “adiciona leite e ovos na lista de compras”, “anota estudar pra prova”, “o que tem na lista de compras?”, “já comprei leite”.</p>
+      </section>
+
+      <!-- Aparelhos -->
+      <section id="tab-devices" class="panel">
+        <header class="panel-head"><h2>Aparelhos</h2></header>
+        <div id="device-list" class="list"></div>
+        <div class="card muted-card">
+          <h3>Conectar um ESP32 novo</h3>
+          <ol>
+            <li>Grave o firmware (pasta <code>firmware</code>) no ESP32.</li>
+            <li>No celular, conecte na rede Wi-Fi <b>Assistente-XXXX</b> (senha <code>assistente</code>).</li>
+            <li>Escolha sua rede Wi-Fi e preencha: servidor <b id="hint-ip">IP deste PC</b>, porta <b id="hint-port">8000</b> e o <b>DEVICE_TOKEN</b>.</li>
+            <li>Ele aparece aqui sozinho quando conectar.</li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- Ajustes -->
+      <section id="tab-settings" class="panel">
+        <header class="panel-head"><h2>Ajustes</h2></header>
+        <form id="settings-form" class="settings">
+          <div class="card form-grid">
+            <h3 class="wide">Assistente</h3>
+            <label>Nome <input name="assistant_name"></label>
+            <label>Palavra de ativação <input name="wake_phrase" placeholder="computador"></label>
+            <label class="wide">Personalidade <textarea name="personality" rows="2"></textarea></label>
+            <label>Fuso horário <input name="timezone"></label>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Inteligência artificial</h3>
+            <label class="wide">Provedor
+              <select id="llm-preset">
+                <option value="">Personalizado</option>
+                <option value="groq">Groq (tem plano grátis)</option>
+                <option value="gemini">Google Gemini (tem plano grátis)</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic (Claude)</option>
+                <option value="ollama">Ollama (local, grátis, roda no seu PC)</option>
+              </select>
+            </label>
+            <label class="wide">URL da API <input name="llm_base_url"></label>
+            <label>Modelo <input name="llm_model"></label>
+            <label>Chave da API <input name="llm_api_key" type="password" autocomplete="off"></label>
+            <label class="check wide"><input type="checkbox" name="web_search"> Permitir pesquisar na internet</label>
+            <button id="llm-test" type="button" class="btn wide">Testar IA</button>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Clima</h3>
+            <label>Cidade padrão <input name="weather_city" placeholder="Campinas"></label>
+            <label>País (código) <input name="weather_country" placeholder="BR" maxlength="2"></label>
+            <button id="weather-test" type="button" class="btn wide">Ver previsão agora</button>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Google Agenda</h3>
+            <p class="hint wide">Vazio = agenda local do servidor. Passo a passo no README (seção Google Agenda).</p>
+            <label class="wide">ID da agenda (normalmente seu e-mail do Gmail) <input name="gcal_calendar_id" placeholder="voce@gmail.com"></label>
+            <label class="wide">Chave JSON da conta de serviço <textarea name="gcal_service_account" rows="3" placeholder='Cole aqui o conteúdo do arquivo .json'></textarea></label>
+            <button id="gcal-test" type="button" class="btn wide">Testar Google Agenda</button>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Rotina</h3>
+            <label class="check wide"><input type="checkbox" name="briefing_on_alarm"> Falar o resumo do dia ao desligar o despertador</label>
+            <label>Resumo do dia todo dia às (opcional) <input name="briefing_time" type="time"></label>
+            <label>Aviso padrão antes de compromissos (min) <input name="event_remind_default" type="number" min="0"></label>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Música</h3>
+            <label class="wide">Pasta de músicas no PC <input name="music_folder" placeholder="musicas"></label>
+            <label class="wide">Rádios (uma por linha: Nome=URL do stream) <textarea name="radios" rows="3" placeholder="Minha Rádio=https://exemplo.com/stream.mp3"></textarea></label>
+            <p class="hint wide">“Toca minhas músicas” usa a pasta. “Toca [nome]” procura na pasta, depois nas rádios e por fim no YouTube.</p>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Reconhecimento de voz</h3>
+            <label class="wide">Motor
+              <select name="stt_engine">
+                <option value="vosk">Vosk (offline, no PC)</option>
+                <option value="api">Whisper por API (mais preciso)</option>
+              </select>
+            </label>
+            <label class="stt-api">URL <input name="stt_base_url"></label>
+            <label class="stt-api">Modelo <input name="stt_model"></label>
+            <label class="stt-api">Chave (vazio = usa a da IA) <input name="stt_api_key" type="password" autocomplete="off"></label>
+            <label class="wide">Pasta do modelo Vosk <input name="vosk_model_path"></label>
+            <p class="hint wide">A palavra de ativação sempre usa o Vosk, mesmo com Whisper ligado.</p>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Voz e escuta</h3>
+            <label>Voz
+              <select name="tts_voice">
+                <option value="pt-BR-FranciscaNeural">Francisca (feminina)</option>
+                <option value="pt-BR-AntonioNeural">Antônio (masculina)</option>
+                <option value="pt-PT-RaquelNeural">Raquel (Portugal)</option>
+              </select>
+            </label>
+            <label>Velocidade <input name="tts_rate" placeholder="+0%"></label>
+            <label>Sensibilidade (limiar) <input name="vad_threshold" type="number"></label>
+            <label>Silêncio para encerrar (ms) <input name="silence_ms" type="number"></label>
+            <label>Tempo máx. de fala (s) <input name="max_command_s" type="number"></label>
+            <label>Modo padrão
+              <select name="default_mode">
+                <option value="button">Botão</option>
+                <option value="wake">Palavra de ativação</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="save-bar">
+            <button class="btn primary" type="submit">Salvar ajustes</button>
+            <button id="logout" type="button" class="btn ghost">Sair</button>
+          </div>
+        </form>
+
+        <div class="card">
+          <div class="row-between"><h3>Histórico</h3><button id="clear-history" class="btn ghost small">Limpar</button></div>
+          <div id="history" class="history"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
