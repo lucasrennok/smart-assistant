@@ -5,6 +5,7 @@ Na primeira execução, se não existir server/.env, cria um com tokens aleatór
 import os
 import re
 import secrets
+import socket
 import time
 from pathlib import Path
 
@@ -26,9 +27,10 @@ def _load_env_file():
             "HTTPS_PORT=8443\n",
             encoding="utf-8",
         )
-        print("\n[setup] Criei server/.env com tokens novos. Guarde-os:")
-        print(f"[setup]   ADMIN_TOKEN  (login do painel) = {admin}")
-        print(f"[setup]   DEVICE_TOKEN (vai no ESP32)    = {device}\n")
+        print("\n[setup] Criei server/.env com tokens novos.")
+        print(f"[setup]   DEVICE_TOKEN (vai no ESP32)     = {device}")
+        print("[setup]   ADMIN_TOKEN  (só para scripts/API) está no .env")
+        print("[setup]   Login do painel: admin / alexaclone (troque no primeiro acesso)\n")
     for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -99,3 +101,15 @@ def register_fail(ip: str):
 
 def register_success(ip: str):
     _fails.pop(ip, None)
+
+
+def lan_ip() -> str:
+    """IP deste PC na rede local (o que o ESP32 e o celular usam)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return "127.0.0.1"
