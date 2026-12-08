@@ -10,9 +10,10 @@ import time
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = SERVER_DIR / "data"
-ENV_FILE = SERVER_DIR / ".env"
-DATA_DIR.mkdir(exist_ok=True)
+# os testes apontam estas variáveis para uma pasta temporária (nunca mexem nos seus dados)
+DATA_DIR = Path(os.environ.get("ASSISTENTE_DATA_DIR") or SERVER_DIR / "data")
+ENV_FILE = Path(os.environ.get("ASSISTENTE_ENV_FILE") or SERVER_DIR / ".env")
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _load_env_file():
@@ -24,7 +25,8 @@ def _load_env_file():
             f"ADMIN_TOKEN={admin}\n"
             f"DEVICE_TOKEN={device}\n"
             "HTTP_PORT=8000\n"
-            "HTTPS_PORT=8443\n",
+            "HTTPS_PORT=8443\n"
+            "DEVICE_TLS_PORT=8444\n",
             encoding="utf-8",
         )
         print("\n[setup] Criei server/.env com tokens novos.")
@@ -46,6 +48,9 @@ DEVICE_TOKEN = os.environ["DEVICE_TOKEN"]
 OLD_DEVICE_TOKENS: set[str] = set()   # aceitos até reiniciar o servidor, para migrar aparelhos
 HTTP_PORT = int(os.environ.get("HTTP_PORT", "8000"))
 HTTPS_PORT = int(os.environ.get("HTTPS_PORT", "8443"))
+DEVICE_TLS_PORT = int(os.environ.get("DEVICE_TLS_PORT", "8444"))  # ESP32 ⇄ servidor criptografado (wss/https)
+# só para depurar: aceitar ESP32 sem criptografia (ws://). Nunca deixe ligado no dia a dia.
+ALLOW_INSECURE_DEVICES = os.environ.get("ALLOW_INSECURE_DEVICES", "0") == "1"
 
 
 def token_ok(given: str | None, expected: str) -> bool:
