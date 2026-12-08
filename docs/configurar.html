@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f1115">
+  <title>Configurar o Jorge por Bluetooth</title>
+  <!--
+    Página independente (sem servidor) para configurar o Wi-Fi do Jorge pelo Bluetooth.
+    Funciona no Chrome/Edge (Android, Windows, macOS, ChromeOS). No iPhone use o app "Bluefy".
+    Precisa de HTTPS ou localhost: abra pelo servidor (http://localhost:8000/configurar.html)
+    ou publique a pasta docs no GitHub Pages.
+  -->
+  <style>
+    :root { --bg:#0f1115; --card:#1d212a; --line:#2a2f3a; --text:#e8eaf0; --muted:#8b93a5; --accent:#4fd1c5;
+            --accent2:#7c6cff; --danger:#ff6b6b; --ok:#3ddc84; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; display: grid; place-items: start center; padding: 24px 14px; }
+    main { width: min(460px, 100%); }
+    .orb { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 10px;
+           background: radial-gradient(circle at 35% 30%, #b8fff7 0%, var(--accent) 35%, var(--accent2) 100%); box-shadow: 0 0 40px #4fd1c555; }
+    h1 { text-align: center; margin: 0 0 4px; font-size: 1.4rem; }
+    .sub { text-align: center; color: var(--muted); margin: 0 0 20px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .step { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 8px; }
+    label { display: grid; gap: 6px; font-size: .85rem; color: var(--muted); margin-bottom: 10px; }
+    input { width: 100%; background: #0f1218; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; font: inherit; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    button { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 16px;
+             font: inherit; font-weight: 600; cursor: pointer; width: 100%; }
+    button.primary { background: var(--accent); color: #062521; border-color: transparent; }
+    button:disabled { opacity: .5; cursor: default; }
+    .nets { display: grid; gap: 6px; max-height: 280px; overflow-y: auto; margin: 6px 0 10px; }
+    .net { display: flex; justify-content: space-between; align-items: center; text-align: left; font-weight: 500; }
+    .net.sel { border-color: var(--accent); background: #4fd1c522; }
+    .bars { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+    .msg { padding: 10px 12px; border-radius: 10px; font-size: .92rem; margin-top: 10px; }
+    .msg.err { background: #4a1f24; color: #ffd6d6; }
+    .msg.ok { background: #173b2a; color: #c9f7dc; }
+    .msg.info { background: #1b2a3d; color: #cfe3f7; }
+    .hidden { display: none !important; }
+    details { color: var(--muted); font-size: .88rem; }
+    summary { cursor: pointer; margin-bottom: 8px; }
+    small { color: var(--muted); }
+  </style>
+</head>
+<body>
+<main>
+  <div class="orb"></div>
+  <h1>Configurar o Jorge</h1>
+  <p class="sub">Conecte o assistente no seu Wi-Fi pelo Bluetooth</p>
+
+  <div id="unsupported" class="card hidden">
+    <div class="msg err">Este navegador não tem Bluetooth para sites. Use o <b>Chrome</b> ou o <b>Edge</b> (Android, Windows, macOS).
+      No iPhone, abra esta página no app <b>Bluefy</b>. A página também precisa estar em <b>https://</b> ou <b>localhost</b>.</div>
+  </div>
+
+  <section id="s-connect" class="card">
+    <div class="step">Passo 1</div>
+    <p>Ligue o ESP32. Sem Wi-Fi conhecido por perto, ele liga o Bluetooth e aparece como <b>Jorge-XXXX</b>.</p>
+    <button id="btn-connect" class="primary">Procurar o Jorge</button>
+    <div id="connect-msg"></div>
+  </section>
+
+  <section id="s-wifi" class="card hidden">
+    <div class="step">Passo 2 · <span id="dev-name"></span></div>
+    <div class="row"><button id="btn-scan">Procurar redes</button></div>
+    <div id="nets" class="nets"></div>
+    <label>Rede Wi-Fi <input id="ssid" autocomplete="off" placeholder="Nome da rede"></label>
+    <label>Senha do Wi-Fi <input id="pass" type="password" autocomplete="off"></label>
+    <details id="server-box">
+      <summary>Servidor (já vem preenchido se você abriu pelo painel)</summary>
+      <label>IP do servidor (o PC) <input id="host" placeholder="192.168.0.10"></label>
+      <label>Porta <input id="port" type="number" value="8000"></label>
+      <label>DEVICE_TOKEN <input id="token" autocomplete="off"></label>
+    </details>
+    <button id="btn-send" class="primary">Conectar o Jorge</button>
+    <div id="send-msg"></div>
+  </section>
+
+  <section id="s-done" class="card hidden">
+    <div class="msg ok" id="done-msg"></div>
+    <p><small>O Bluetooth do Jorge desliga agora e só volta se ele ficar sem nenhuma rede conhecida por perto
+      (ou se você segurar o botão por 3 segundos).</small></p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const SERVICE = "6a6f7267-6500-4c0a-9e5f-000000000001";
+const CONFIG_CHAR = "6a6f7267-6500-4c0a-9e5f-000000000002";
+const STATUS_CHAR = "6a6f7267-6500-4c0a-9e5f-000000000003";
+const $ = (s) => document.querySelector(s);
+const enc = new TextEncoder(), dec = new TextDecoder();
+let device, configChar, statusChar, waiting = null;
+
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function msg(el, text, kind = "info") { $(el).innerHTML = text ? `<div class="msg ${kind}">${text}</div>` : ""; }
+function saveLocal(k, v) { try { localStorage.setItem("jorge-" + k, v); } catch (_) {} }
+function loadLocal(k) { try { return localStorage.getItem("jorge-" + k) || ""; } catch (_) { return ""; } }
+
+// dados do servidor: vêm no #hash quando aberto pelo painel (o hash não é enviado pela rede)
+const hash = new URLSearchParams(location.hash.slice(1));
+$("#host").value = hash.get("host") || loadLocal("host");
+$("#port").value = hash.get("port") || loadLocal("port") || "8000";
+$("#token").value = hash.get("token") || loadLocal("token");
+if (hash.get("host")) history.replaceState(null, "", location.pathname);  // tira o token da barra de endereço
+if (!$("#host").value || !$("#token").value) $("#server-box").open = true;
+
+if (!navigator.bluetooth || !window.isSecureContext) {
+  $("#unsupported").classList.remove("hidden");
+  $("#btn-connect").disabled = true;
+}
+
+async function readStatus() {
+  const value = await statusChar.readValue();
+  try { return JSON.parse(dec.decode(value)); } catch (_) { return {}; }
+}
+
+async function send(obj) {
+  await configChar.writeValueWithResponse(enc.encode(JSON.stringify(obj)));
+}
+
+// espera um status específico (o ESP32 avisa por notificação e a gente lê o valor completo)
+function waitFor(states, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { waiting = null; reject(new Error("O Jorge não respondeu a tempo.")); }, timeoutMs);
+    waiting = (st) => { if (states.includes(st.st)) { clearTimeout(timer); waiting = null; resolve(st); } };
+  });
+}
+
+function bars(rssi) { return rssi > -55 ? "▂▄▆█" : rssi > -67 ? "▂▄▆" : rssi > -78 ? "▂▄" : "▂"; }
+
+function renderNets(nets) {
+  $("#nets").innerHTML = nets.length ? nets.map((n) => `
+    <button class="net" data-ssid="${esc(n.s)}"><span>${esc(n.s)} ${n.l ? "🔒" : ""}</span><span class="bars">${bars(n.r)}</span></button>`).join("")
+    : `<small>Nenhuma rede encontrada. Digite o nome abaixo.</small>`;
+}
+
+$("#nets").addEventListener("click", (e) => {
+  const b = e.target.closest(".net");
+  if (!b) return;
+  document.querySelectorAll(".net").forEach((x) => x.classList.toggle("sel", x === b));
+  $("#ssid").value = b.dataset.ssid;
+  $("#pass").focus();
+});
+
+$("#btn-connect").addEventListener("click", async () => {
+  msg("#connect-msg", "Escolha o <b>Jorge</b> na lista do navegador…");
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE] }, { namePrefix: "Jorge" }],
+      optionalServices: [SERVICE],
+    });
+    device.addEventListener("gattserverdisconnected", () => {
+      if (!$("#s-done").classList.contains("hidden")) return;
+      msg("#send-msg", "A conexão Bluetooth caiu. Clique em “Procurar o Jorge” de novo.", "err");
+      $("#s-connect").classList.remove("hidden");
+    });
+    msg("#connect-msg", "Conectando…");
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    configChar = await service.getCharacteristic(CONFIG_CHAR);
+    statusChar = await service.getCharacteristic(STATUS_CHAR);
+    await statusChar.startNotifications();
+    statusChar.addEventListener("characteristicvaluechanged", async () => {
+      const st = await readStatus();
+      if (waiting) waiting(st);
+    });
+    const st = await readStatus();
+    $("#dev-name").textContent = `${device.name || "Jorge"} · firmware ${st.fw || "?"}`;
+    if (st.ssid) $("#ssid").value = st.ssid;
+    if (st.host && !$("#host").value) $("#host").value = st.host;
+    $("#s-connect").classList.add("hidden");
+    $("#s-wifi").classList.remove("hidden");
+    msg("#connect-msg", "");
+    scan();
+  } catch (err) {
+    msg("#connect-msg", err.name === "NotFoundError" ? "Nenhum Jorge escolhido." : esc(err.message), "err");
+  }
+});
+
+async function scan() {
+  $("#btn-scan").disabled = true;
+  $("#nets").innerHTML = "<small>Procurando redes (uns 5 segundos)…</small>";
+  try {
+    const result = waitFor(["scan"], 20000);
+    await send({ cmd: "scan" });
+    const st = await result;
+    renderNets(st.nets || []);
+  } catch (err) {
+    $("#nets").innerHTML = `<small>${esc(err.message)}</small>`;
+  }
+  $("#btn-scan").disabled = false;
+}
+$("#btn-scan").addEventListener("click", scan);
+
+$("#btn-send").addEventListener("click", async () => {
+  const cfg = {
+    cmd: "wifi", ssid: $("#ssid").value.trim(), pass: $("#pass").value,
+    host: $("#host").value.trim(), port: +$("#port").value || 8000, token: $("#token").value.trim(),
+  };
+  if (!cfg.ssid) return msg("#send-msg", "Escolha ou digite a rede Wi-Fi.", "err");
+  if (!cfg.host || !cfg.token) { $("#server-box").open = true; return msg("#send-msg", "Preencha o IP do servidor e o DEVICE_TOKEN.", "err"); }
+  saveLocal("host", cfg.host); saveLocal("port", cfg.port); saveLocal("token", cfg.token);
+  $("#btn-send").disabled = true;
+  msg("#send-msg", "Conectando o Jorge no Wi-Fi… (até 20 segundos)");
+  try {
+    const result = waitFor(["ok", "fail"], 40000);
+    await send(cfg);
+    const st = await result;
+    if (st.st === "ok") {
+      $("#s-wifi").classList.add("hidden");
+      $("#s-done").classList.remove("hidden");
+      $("#done-msg").innerHTML = `Pronto! O Jorge entrou na rede <b>${esc(cfg.ssid)}</b> (IP ${esc(st.ip)}).<br>
+        Em alguns segundos ele toca dois bipes e aparece em <b>Aparelhos</b> no painel.`;
+    } else {
+      msg("#send-msg", `Não conectou: ${esc(st.err || "erro")}. Confira a senha e tente de novo.`, "err");
+    }
+  } catch (err) {
+    msg("#send-msg", esc(err.message), "err");
+  }
+  $("#btn-send").disabled = false;
+});
+</script>
+</body>
+</html>
