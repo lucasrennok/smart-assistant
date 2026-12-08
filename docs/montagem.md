@@ -33,6 +33,7 @@ O ESP32 só capta e toca áudio. Quem pensa é o servidor no PC: por isso o ESP3
 | 1 | Capacitor eletrolítico 470–1000 µF, 10 V ou mais | estabilizar a alimentação do amplificador | R$ 1–3 |
 | 1 | Botão táctil 12 mm (opcional) | falar / parar alarme | R$ 1–3 |
 | 1 | LED 5 mm + resistor 220 Ω (opcional) | status visível fora da caixa | R$ 1 |
+| 1 | Anel WS2812 / NeoPixel 12 LEDs (opcional, no lugar do LED) | visual estilo Alexa | R$ 15–30 |
 | 1 | Fonte USB 5 V / 2 A + cabo micro-USB ou USB-C | alimentação | R$ 15–30 |
 | — | Protoboard 400 furos + jumpers macho-fêmea | protótipo | R$ 15–30 |
 | — | Placa perfurada, fios, solda | versão final | R$ 10–20 |
@@ -58,6 +59,7 @@ Ferramentas: ferro de solda, alicate de corte, multímetro (ajuda muito), cola q
 | MAX98357A DIN | I2S1 DATA OUT | GPIO 22 |
 | Botão externo | ↔ GND | GPIO 4 |
 | LED externo (+ resistor 220 Ω) | ↔ GND | GPIO 2 |
+| Anel WS2812 DIN (opcional) | dados dos LEDs | GPIO 13 |
 
 Todos os pinos podem ser trocados em `firmware/include/config.h`. Evite GPIO 6–11 (memória flash) e GPIO 34–39 (só entrada).
 
@@ -97,6 +99,13 @@ Ele não entende nada?
 
 - Botão entre GPIO 4 e GND (o firmware já liga o resistor interno de pull-up).
 - LED externo: GPIO 2 → resistor 220 Ω → LED (+) e LED (−) → GND. Ele pisca junto com o LED da placa.
+
+### 4b. Anel de LEDs (opcional)
+
+1. DIN do anel → GPIO 13, 5V → VIN, GND → GND. Um resistor de 330 Ω em série no DIN protege o primeiro LED.
+2. Em `firmware/include/config.h`, mude `#define LED_RING_PIN -1` para `13` (e `LED_RING_COUNT` se o anel tiver outra quantidade).
+3. Grave de novo. Cores: ciano ouvindo, azul girando pensando, pulsando falando, roxo música, laranja alarme, ponto vermelho sem conexão. No modo noite o brilho cai.
+4. Na caixa, o anel fica no topo, em volta do furo do microfone ou do botão.
 
 ### 5. Versão final (placa perfurada)
 
@@ -149,6 +158,5 @@ Dicas:
 ## Melhorias futuras de hardware
 
 - **ESP32-S3 com PSRAM**: dá para rodar a palavra de ativação no próprio chip (ESP-SR) e não mandar áudio contínuo.
-- **Anel de LEDs WS2812** (estilo Alexa) no lugar do LED simples.
 - **Dois microfones** para reduzir ruído (precisa de processamento extra).
 - **Bateria 18650 + carregador TP4056 + step-up 5 V** para ficar portátil.

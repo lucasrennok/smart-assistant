@@ -35,6 +35,7 @@ Alto-falante nos terminais **+ / −** do MAX98357A. Capacitor eletrolítico de 
 |---|---|
 | Botão | BOOT da placa (GPIO 0) já funciona; botão externo opcional: entre **GPIO 4** e GND |
 | LED | LED azul da placa (GPIO 2) |
+| Anel WS2812 (opcional) | DIN → **GPIO 13**, 5V → VIN, GND → GND; ative com `LED_RING_PIN 13` |
 
 ```
                  ESP32 DevKit
