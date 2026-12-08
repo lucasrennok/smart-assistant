@@ -63,16 +63,18 @@ async def web_search(query: str, max_results: int = 5) -> list:
 
 _vosk_model = None
 _vosk_error = None
+_vosk_path = None
 
 
 def vosk_model():
-    """Carrega o modelo Vosk uma vez. Retorna None se não estiver instalado."""
-    global _vosk_model, _vosk_error
-    if _vosk_model is not None:
-        return _vosk_model
+    """Carrega o modelo Vosk (de novo, se a pasta mudar nos ajustes). None se não estiver instalado."""
+    global _vosk_model, _vosk_error, _vosk_path
     path = Path(db.get_setting("vosk_model_path"))
     if not path.is_absolute():
         path = SERVER_DIR / path
+    if _vosk_model is not None and path == _vosk_path:
+        return _vosk_model
+    _vosk_model, _vosk_path = None, path
     if not path.exists():
         _vosk_error = f"modelo Vosk não encontrado em {path} (rode scripts/baixar_modelo_vosk.py)"
         return None
