@@ -1,6 +1,6 @@
-# Smart Assistant: assistente de voz com ESP32
+# Jorge: assistente de voz com ESP32
 
-Uma assistente de voz caseira, tipo Alexa / "Ok Google". O **ESP32** é o ouvido e a boca (microfone + alto-falante) e um **servidor no seu PC** faz o trabalho pesado: entende a voz, responde com IA e pesquisa na internet, além de cuidar de alarmes, agenda, listas e música. Um **painel web**, que também instala no celular como app, serve para configurar e usar tudo.
+Um assistente de voz caseiro, tipo Alexa / "Ok Google", que acorda quando você chama **"Jorge"**. O **ESP32** é o ouvido e a boca (microfone + alto-falante) e um **servidor no seu PC** faz o trabalho pesado: entende a voz, responde com IA e pesquisa na internet, além de cuidar de alarmes, agenda, listas e música. Um **painel web**, que também instala no celular como app, serve para configurar e usar tudo.
 
 ```
  ┌──────────── ESP32 ────────────┐      Wi-Fi / WebSocket      ┌──────────────── Servidor (PC) ────────────────┐
@@ -16,6 +16,7 @@ Uma assistente de voz caseira, tipo Alexa / "Ok Google". O **ESP32** é o ouvido
 Documentação:
 
 - [docs/montagem.md](docs/montagem.md): peças, esquema, montagem passo a passo e caixa
+- [docs/configurar.html](docs/configurar.html): página que configura o Wi-Fi do Jorge pelo Bluetooth
 - [docs/esquema.svg](docs/esquema.svg): desenho das ligações
 - [docs/ligacoes.md](docs/ligacoes.md): tabela de pinos
 - [docs/arquitetura.md](docs/arquitetura.md): diagramas do software e protocolo
@@ -68,13 +69,17 @@ python scripts/baixar_modelo_vosk.py
 python run.py
 ```
 
-Na primeira execução ele cria `server/.env` e mostra no terminal:
+Na primeira execução ele cria `server/.env` e mostra no terminal o **IP do PC** na rede e o **DEVICE_TOKEN** (a senha que o ESP32 usa para falar com o servidor).
 
-- **ADMIN_TOKEN**: senha do painel
-- **DEVICE_TOKEN**: vai no ESP32
-- o **IP do PC** na rede (o ESP32 e o celular usam esse IP)
+Abra `http://localhost:8000` e entre com o login padrão:
 
-Abra `http://localhost:8000` e entre com o ADMIN_TOKEN.
+| Usuário | Senha |
+|---|---|
+| `admin` | `alexaclone` |
+
+No primeiro acesso o painel obriga a **criar uma senha nova** (mínimo 8 caracteres). Dá para trocar o nome de usuário também. Depois, a senha pode ser trocada em **Ajustes → Conta**.
+
+Tudo se configura no painel, inclusive as chaves de API (IA, Whisper, Google Agenda, Telegram, Home Assistant, MQTT). Ao clicar em **Salvar**, os ajustes valem na hora: o servidor manda a configuração nova para todos os Jorges conectados (volume, modo, modo noite, alarmes, palavra de ativação), sem reiniciar nada.
 
 > Se o Windows perguntar sobre o firewall, permita o Python em **redes privadas**: senão o ESP32 e o celular não chegam no PC.
 
@@ -98,7 +103,7 @@ A IA usa ferramentas: pesquisa na web (DuckDuckGo), clima, alarmes, timers, Goog
 - **Vosk** (padrão): offline, gratuito. Bom para comandos.
 - **Whisper por API**: bem mais preciso (no Groq é grátis no plano gratuito). Ajustes → Reconhecimento de voz.
 
-A **palavra de ativação** sempre usa o Vosk local. Use uma palavra do vocabulário português que não apareça muito na conversa, como "computador". Nomes estrangeiros ("jarvis", "alexa") podem não existir no modelo pequeno.
+A **palavra de ativação** é **"jorge"** e sempre usa o Vosk local. Dá para trocar em Ajustes → Assistente; use uma palavra do vocabulário português que não apareça muito na conversa. Nomes estrangeiros ("jarvis", "alexa") podem não existir no modelo pequeno.
 
 ### Voz
 
@@ -205,12 +210,25 @@ Mesmo assim, se o PC desligar, o ESP32 toca os alarmes já agendados sozinho.
 4. Conecte o ESP32 no USB e clique em **Upload** (seta → na barra de baixo).
 5. Abra o **Serial Monitor** (115200) para acompanhar.
 
-### Primeira configuração
+### Primeira configuração: Wi-Fi pelo Bluetooth
 
-1. Sem configuração, ele cria a rede Wi-Fi **Assistente-XXXX** (senha `assistente`).
-2. Conecte o celular nela: abre uma página (se não abrir, acesse `192.168.4.1`).
-3. **Configure WiFi**: escolha sua rede, digite a senha e preencha **IP do servidor**, porta `8000` e o **DEVICE_TOKEN**.
-4. Ele toca dois bipes e aparece em **Aparelhos** no painel.
+Na primeira vez o Jorge não está em rede nenhuma, então ele **liga o Bluetooth** e aparece como **Jorge-XXXX** (toca três bipes subindo e o LED pisca duas vezes seguidas).
+
+1. No painel, vá em **Aparelhos → Configurar por Bluetooth**. Abre a página de configuração com o endereço do servidor e o DEVICE_TOKEN já preenchidos.
+2. Clique em **Procurar o Jorge** e escolha o Jorge-XXXX na lista do navegador.
+3. Ele mostra as redes Wi-Fi que enxerga: escolha a sua, digite a senha e clique em **Conectar o Jorge**.
+4. Quando conectar, a página avisa o IP, o **Bluetooth desliga** e o Jorge toca dois bipes e aparece em **Aparelhos**.
+
+Depois disso o Bluetooth **não liga mais**, a menos que:
+
+- a rede conhecida **suma** (sem Wi-Fi por 3 minutos e a rede não aparece na busca): ele reinicia, não acha a rede e liga o Bluetooth de novo. Se a rede voltar enquanto espera, ele conecta e desliga o Bluetooth sozinho;
+- você **segure o botão por 3 segundos** (para trocar de rede ou de servidor).
+
+**Onde abrir a página:** o Bluetooth para sites (Web Bluetooth) só funciona no **Chrome ou Edge** (Android, Windows, macOS, ChromeOS) e em página **https://** ou **localhost**:
+
+- no **PC com Bluetooth**: `http://localhost:8000/configurar.html` (ou pelo botão no painel);
+- no **celular Android**: publique a pasta `docs` no **GitHub Pages** (repositório → Settings → Pages → Branch `main`, pasta `/docs`) e abra `https://SEU-USUARIO.github.io/smart-assistant/configurar.html`. A página funciona sozinha, sem o servidor: preencha o IP do PC e o DEVICE_TOKEN em "Servidor";
+- no **iPhone**: o Safari não tem Web Bluetooth; use o app gratuito **Bluefy** para abrir a mesma página.
 
 ### Atualizar pelo Wi-Fi (OTA)
 
@@ -225,13 +243,14 @@ Um anel WS2812/NeoPixel de 12 LEDs dá o visual de Alexa: ciano ouvindo, azul gi
 | Ação | O que faz |
 |---|---|
 | Toque rápido | começa a ouvir · interrompe a fala ou a música · desliga o alarme |
-| Segurar 3 s | abre o portal de configuração de novo |
-| Segurar 10 s | apaga tudo e reinicia |
+| Segurar 3 s | liga o Bluetooth para trocar o Wi-Fi ou o servidor |
+| Segurar 10 s | apaga tudo do ESP32 (Wi-Fi incluso) e reinicia no modo Bluetooth |
 
 ### LED (GPIO 2)
 
 | LED | Estado |
 |---|---|
+| duas piscadas seguidas | Bluetooth ligado, esperando configuração |
 | piscadinha curta | sem Wi-Fi ou sem servidor |
 | aceso | ouvindo |
 | piscando rápido | pensando |
@@ -241,10 +260,20 @@ Um anel WS2812/NeoPixel de 12 LEDs dá o visual de Alexa: ciano ouvindo, azul gi
 
 ## 3. Usando
 
-Em **Aparelhos**, escolha o modo de cada ESP32:
+Fale **"Jorge"**, espere o bipe e faça o pedido, ou fale tudo direto: "Jorge, que horas são?". O botão também funciona para chamar.
 
-- **Botão**: aperta, bipa, você fala, ele responde.
-- **Palavra de ativação**: o ESP32 manda o áudio continuamente para o PC, que espera a palavra ("computador"). Fale a palavra, espere o bipe e faça o pedido, ou fale tudo direto.
+Em **Aparelhos** dá para mudar o modo de cada um:
+
+- **Palavra de ativação** (padrão): o ESP32 manda o áudio para o PC, que fica esperando o "Jorge".
+- **Botão**: só ouve quando você aperta (economiza rede e CPU).
+
+### Voltar aos padrões de fábrica por voz
+
+Fale **"Jorge, resetar resetar resetar"**. Ele pergunta **"Realmente deseja resetar os padrões?"** e já fica ouvindo: responda **"sim"** para confirmar (qualquer outra resposta cancela).
+
+O reset volta ao padrão **todos os ajustes** do painel (IA, chaves, voz, casa, rotinas, Telegram…), os ajustes de cada aparelho e o **login** (de novo `admin` / `alexaclone`, com troca obrigatória da senha). Seus dados ficam: alarmes, listas, notas, agenda e histórico. O Jorge continua no Wi-Fi; para apagar também o Wi-Fi, segure o botão por 10 segundos.
+
+> Se o reconhecimento offline (Vosk) não entender "resetar", use o Whisper por API ou o botão de 10 s. Também dá para digitar "resetar resetar resetar" no painel ou no Telegram.
 
 ### No celular
 
@@ -268,8 +297,11 @@ e abra `https://IP-DO-PC:8443` (o aviso de certificado é esperado: **Avançado 
 
 ## Segurança
 
-- Painel e ESP32 usam tokens diferentes (`ADMIN_TOKEN` e `DEVICE_TOKEN` em `server/.env`, fora do git).
-- Depois de **5 tokens errados**, o IP fica bloqueado por 10 minutos (painel, ESP32 e download de firmware).
+- O painel usa **usuário e senha**. A senha padrão precisa ser trocada no primeiro acesso, senão nada funciona. As senhas ficam com hash PBKDF2-SHA256 (600 mil iterações) e as sessões duram 30 dias. Trocar a senha desconecta as outras sessões.
+- O ESP32 usa o `DEVICE_TOKEN` e scripts podem usar o `ADMIN_TOKEN` (os dois em `server/.env`, fora do git).
+- Depois de **5 senhas ou tokens errados**, o IP fica bloqueado por 10 minutos (painel, ESP32 e download de firmware).
+- O reset por voz volta o login para o padrão: quem estiver perto do Jorge consegue fazer isso, e quem entrar primeiro no painel depois define a senha. É o mesmo modelo do botão de reset de um roteador.
+- O Bluetooth de configuração só fica ligado sem Wi-Fi. Enquanto ligado, qualquer pessoa por perto consegue mandar uma rede para o Jorge, e a senha do Wi-Fi passa pelo Bluetooth sem criptografia de pareamento. Configure num lugar tranquilo.
 - Dá para **trocar os tokens** em Ajustes → Segurança. O novo DEVICE_TOKEN é entregue automaticamente aos ESP32 conectados e aos que conectarem com o antigo até o servidor reiniciar.
 - O firmware pelo Wi-Fi só é entregue com o DEVICE_TOKEN e o ESP32 confere o MD5 antes de gravar.
 - O Telegram só atende os chats autorizados.
@@ -277,6 +309,7 @@ e abra `https://IP-DO-PC:8443` (o aviso de certificado é esperado: **Avançado 
 - Chaves de API e a chave do Google ficam no banco local e não voltam para o painel.
 - No modo palavra de ativação, o áudio vai continuamente do ESP32 para o seu PC (não sai da rede, exceto o trecho do pedido se você usar o Whisper por API).
 - A conexão ESP32 ⇄ servidor ainda é sem criptografia (ws://), protegida pela senha do Wi-Fi e pelos tokens. Criptografar (wss://) está nas ideias para depois.
+- Sem internet depois de um reinício, o relógio do ESP32 é recuperado da memória RTC; só se faltar energia ele precisa da internet (ou do servidor) para acertar a hora antes de tocar alarmes sozinho.
 
 ## Estrutura
 
@@ -291,6 +324,8 @@ smart-assistant/
 │   ├── iniciar.bat            atalho para Windows
 │   ├── app/
 │   │   ├── main.py            API, WebSocket do ESP32 e agendador
+│   │   ├── auth.py            login do painel (usuário, senha, sessões)
+│   │   ├── factory.py         reset de fábrica
 │   │   ├── devices.py         sessão de cada ESP32: escuta, fala, música, alarmes
 │   │   ├── assistant.py       comandos locais → IA com ferramentas, resumo do dia
 │   │   ├── intents.py         entende comandos em português sem IA
@@ -309,12 +344,12 @@ smart-assistant/
 │   │   └── db.py              SQLite e ajustes
 │   ├── web/                   painel (PWA): HTML/CSS/JS puro
 │   └── scripts/               modelo Vosk, voz Piper, certificado HTTPS, início automático
-└── docs/                      montagem, esquema, pinos e arquitetura
+└── docs/                      montagem, esquema, pinos, arquitetura e configurar.html (Bluetooth)
 ```
 
 ## Ideias para depois
 
-- ESP32-S3 com palavra de ativação no próprio chip (ESP-SR) e cancelamento de eco (falar "computador" com música tocando).
+- ESP32-S3 com palavra de ativação no próprio chip (ESP-SR) e cancelamento de eco (falar "Jorge" com música tocando).
 - Conexão criptografada ESP32 ⇄ servidor (wss:// com certificado fixado no aparelho).
 - Spotify ou Google Tasks.
 - App Flutter nativo usando a mesma API do painel.
