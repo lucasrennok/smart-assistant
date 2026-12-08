@@ -200,3 +200,22 @@ def update_event(event_id: int, changes: dict):
 
 def delete_event(event_id: int):
     db.execute("DELETE FROM events WHERE id = ?", (event_id,))
+
+
+def alarm_schedule(hours: int = 48, limit: int = 20) -> list[dict]:
+    """Próximos disparos (epoch UTC) para o ESP32 guardar e tocar sozinho se o servidor cair."""
+    now = db.now()
+    end = now + timedelta(hours=hours)
+    items = []
+    for alarm in list_alarms(only_enabled=True):
+        if not alarm["next_fire"]:
+            continue
+        moment = datetime.fromisoformat(alarm["next_fire"])
+        while moment <= end and len(items) < limit * 2:
+            items.append({"id": alarm["id"], "at": int(moment.timestamp()), "kind": alarm["kind"],
+                          "device_id": alarm["device_id"]})
+            if alarm["kind"] != "alarm" or not alarm["days"]:
+                break
+            moment = compute_next(alarm["time"], alarm["days"], moment)
+    items.sort(key=lambda x: x["at"])
+    return items[:limit]
