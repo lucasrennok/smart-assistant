@@ -1,0 +1,20 @@
+# Servidor da assistente como serviço no Linux / Raspberry Pi (fica ligado 24h).
+#
+#   sudo cp scripts/smart-assistant.service /etc/systemd/system/
+#   (ajuste User e WorkingDirectory abaixo)
+#   sudo systemctl enable --now smart-assistant
+#   journalctl -u smart-assistant -f      # ver os logs
+[Unit]
+Description=Smart Assistant (servidor da assistente de voz)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/smart-assistant/server
+ExecStart=/home/pi/smart-assistant/server/.venv/bin/python run.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
