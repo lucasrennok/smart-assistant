@@ -308,8 +308,36 @@ e abra `https://IP-DO-PC:8443` (o aviso de certificado é esperado: **Avançado 
 - Feito para **rede local**. Não exponha a porta 8000 na internet sem proxy com HTTPS e autenticação.
 - Chaves de API e a chave do Google ficam no banco local e não voltam para o painel.
 - No modo palavra de ativação, o áudio vai continuamente do ESP32 para o seu PC (não sai da rede, exceto o trecho do pedido se você usar o Whisper por API).
-- A conexão ESP32 ⇄ servidor ainda é sem criptografia (ws://), protegida pela senha do Wi-Fi e pelos tokens. Criptografar (wss://) está nas ideias para depois.
+- **ESP32 ⇄ servidor é criptografado (TLS):** o servidor cria uma autoridade certificadora (CA) própria em `server/data/tls/` e um certificado para o IP do PC. O ESP32 guarda o certificado da CA e só conversa com um servidor assinado por ela, pela porta **8444** (wss:// e https://). Áudio, comandos, DEVICE_TOKEN e atualizações de firmware passam só por esse canal; conexões sem criptografia (ws://) são recusadas.
+- A CA chega ao ESP32 pelo Bluetooth quando você configura pelo painel. Se configurar pela página avulsa sem colar o certificado, o ESP32 baixa o certificado público no primeiro contato e passa a confiar só nele (sem mandar o token nesse momento).
+- Se o IP do PC mudar, o servidor refaz o certificado com a mesma CA e os aparelhos continuam conectando. Se apagar `server/data/tls/`, a CA muda: reconfigure os aparelhos pelo Bluetooth (botão por 3 s).
+- O painel no navegador continua em http na rede local; para criptografar também o painel, use o HTTPS (porta 8443, `scripts/gerar_certificado.py`).
 - Sem internet depois de um reinício, o relógio do ESP32 é recuperado da memória RTC; só se faltar energia ele precisa da internet (ou do servidor) para acertar a hora antes de tocar alarmes sozinho.
+
+## Testes
+
+Os testes rodam **só no PC** e nunca vão para o ESP32:
+
+| O quê | Onde | Como rodar |
+|---|---|---|
+| Lógica do firmware (alarme sem servidor, volume, microfone, botão, validação do que chega pelo Bluetooth, certificado em partes) | `firmware/test/` | `cd firmware` → `pio test -e native` |
+| Servidor: comandos de voz, agenda, listas, rotinas, casa, IA (simulada), reset, aparelho, Telegram | `server/tests/` | `cd server` → `python -m pytest` |
+| Segurança: toda rota exige login, senha padrão bloqueia tudo, força bruta, senhas e sessões, segredos mascarados, arquivos protegidos, cabeçalhos, TLS com CA fixada, ws:// recusado, firmware só por https | `server/tests/test_security.py`, `test_device_channel.py` | (junto com o pytest) |
+| Painel no navegador: login, troca de senha, XSS, logout, abas, página de Bluetooth | `server/tests/test_frontend.py` | (junto com o pytest) |
+
+Preparar uma vez:
+
+```bash
+cd server
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\python -m playwright install chromium
+```
+
+Para os testes do firmware o PC precisa de um compilador C++ (no Windows: `winget install -e --id BrechtSanders.WinLibs.POSIX.UCRT` e reabra o VS Code).
+
+**Antes de todo Build/Upload no PlatformIO, os três conjuntos de testes rodam sozinhos.** Se algum falhar, o build para e nada é gravado no ESP32. Só numa emergência dá para pular com a variável `PULAR_TESTES=1`.
+
+No GitHub, `.github/workflows/testes.yml` roda tudo a cada push e ainda confere se o firmware compila.
 
 ## Estrutura
 
@@ -318,13 +346,17 @@ smart-assistant/
 ├── firmware/                  ESP32 (PlatformIO / Arduino)
 │   ├── platformio.ini
 │   ├── include/config.h       pinos e opções
-│   └── src/main.cpp
+│   ├── include/logic.h        lógica pura (testada no PC)
+│   ├── src/main.cpp
+│   ├── test/                  testes no PC (pio test -e native)
+│   └── scripts/               roda os testes antes de cada build
 ├── server/                    Python (FastAPI)
 │   ├── run.py                 HTTP 8000 (+ HTTPS 8443 com certificado)
 │   ├── iniciar.bat            atalho para Windows
 │   ├── app/
 │   │   ├── main.py            API, WebSocket do ESP32 e agendador
 │   │   ├── auth.py            login do painel (usuário, senha, sessões)
+│   │   ├── tls.py             CA própria e certificado do canal criptografado dos ESP32
 │   │   ├── factory.py         reset de fábrica
 │   │   ├── devices.py         sessão de cada ESP32: escuta, fala, música, alarmes
 │   │   ├── assistant.py       comandos locais → IA com ferramentas, resumo do dia
@@ -343,13 +375,13 @@ smart-assistant/
 │   │   ├── services.py        IA, pesquisa, Vosk/Whisper, Edge TTS
 │   │   └── db.py              SQLite e ajustes
 │   ├── web/                   painel (PWA): HTML/CSS/JS puro
-│   └── scripts/               modelo Vosk, voz Piper, certificado HTTPS, início automático
+│   ├── scripts/               modelo Vosk, voz Piper, certificado HTTPS, início automático
+│   └── tests/                 testes de regressão, segurança e do painel (pytest + Playwright)
 └── docs/                      montagem, esquema, pinos, arquitetura e configurar.html (Bluetooth)
 ```
 
 ## Ideias para depois
 
 - ESP32-S3 com palavra de ativação no próprio chip (ESP-SR) e cancelamento de eco (falar "Jorge" com música tocando).
-- Conexão criptografada ESP32 ⇄ servidor (wss:// com certificado fixado no aparelho).
 - Spotify ou Google Tasks.
 - App Flutter nativo usando a mesma API do painel.

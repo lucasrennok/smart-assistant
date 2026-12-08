@@ -70,6 +70,25 @@ Serviço BLE `6a6f7267-6500-4c0a-9e5f-000000000001`: característica `...0002` (
 
 O Bluetooth volta a ligar só se o Wi-Fi sumir por 3 minutos e a rede não aparecer na busca (o ESP32 reinicia guardando a hora na memória RTC), ou se o botão for segurado por 3 segundos.
 
+## Canal criptografado ESP32 ⇄ servidor
+
+```mermaid
+sequenceDiagram
+    participant E as ESP32
+    participant S as Servidor
+    Note over E: CA recebida pelo Bluetooth (painel)<br/>ou baixada de /device-ca.pem no 1º contato
+    E->>S: TLS na porta 8444 (ECDSA P-256)
+    S-->>E: certificado do servidor (CN = IP do PC, assinado pela CA)
+    E->>E: confere assinatura e IP; servidor diferente = conexão cancelada
+    E->>S: wss /ws/device?token=... (token só dentro do TLS)
+    S-->>E: config, alarmes, fala, música (tudo criptografado)
+```
+
+- O certificado do servidor não tem SAN de propósito: o mbedTLS 2.x do ESP32 só compara nomes DNS no SAN; sem SAN ele compara o CN com o IP.
+- Validade desde 1970: o ESP32 consegue validar antes de acertar o relógio.
+- Firmware pelo Wi-Fi também só por `https://…:8444` com a mesma CA.
+- `ws://` é recusado (exceto com `ALLOW_INSECURE_DEVICES=1` no `.env`, só para depurar).
+
 ## Login do painel
 
 Usuário e senha (padrão `admin` / `alexaclone`, troca obrigatória no primeiro acesso). Senha com PBKDF2-SHA256; sessão com token aleatório (no banco fica só o SHA-256 dele). Enquanto a senha padrão não for trocada, a API responde 403 para tudo, menos a troca de senha.
@@ -149,7 +168,7 @@ Se a resposta termina com "?", o servidor volta a ouvir por 4 segundos sem preci
 
 ## Protocolo ESP32 ⇄ servidor
 
-`ws://SERVIDOR:8000/ws/device?token=DEVICE_TOKEN&id=ID&fw=VERSAO`
+`wss://SERVIDOR:8444/ws/device?token=DEVICE_TOKEN&id=ID&fw=VERSAO` (TLS; o ESP32 confere o certificado com a CA fixada nele)
 
 | Direção | Mensagem | Significado |
 |---|---|---|
