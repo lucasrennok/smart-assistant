@@ -1,0 +1,461 @@
+/*
+ * Assistente de voz com ESP32 — firmware
+ *
+ * O ESP32 é o "ouvido e a boca": capta o áudio do microfone I2S, envia ao servidor
+ * por WebSocket e toca no alto-falante a resposta que o servidor manda.
+ * O reconhecimento de voz, a IA, os alarmes e a agenda ficam no servidor (PC).
+ *
+ * Botão (BOOT da placa ou botão externo no GPIO 4):
+ *   toque rápido ...... fala com a assistente / interrompe a fala ou a música / para o alarme
+ *   segurar 3 s ....... abre o portal de configuração (Wi-Fi, servidor, token)
+ *   segurar 10 s ...... apaga tudo e reinicia
+ */
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <WebSocketsClient.h>
+#include <WiFi.h>
+#include <WiFiManager.h>
+#include <driver/i2s.h>
+#include <math.h>
+
+#include "config.h"
+
+#define MIC_PORT I2S_NUM_0
+#define SPK_PORT I2S_NUM_1
+
+// ---------------- configuração salva ----------------
+Preferences prefs;
+String serverHost, deviceToken, deviceName, deviceId;
+uint16_t serverPort = 8000;
+
+// ---------------- estado ----------------
+WebSocketsClient ws;
+bool wsConnected = false;
+String serverState = "idle";   // idle | listening | thinking | speaking
+String mode = "button";        // button | wake
+int volume = 70;               // 0..100
+int micGain = 16;
+bool ledEnabled = true;
+bool playing = false;
+bool ringing = false;
+int ringingId = -1;
+unsigned long ringStarted = 0;
+float dcOffset = 0;
+uint32_t spkRate = SAMPLE_RATE;  // muda para 24 kHz quando toca música
+
+// ======================================================================
+//                                ÁUDIO
+// ======================================================================
+
+void setupMic() {
+  i2s_config_t cfg = {};
+  cfg.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX);
+  cfg.sample_rate = SAMPLE_RATE;
+  cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_32BIT;
+  cfg.channel_format = MIC_CHANNEL_FMT;
+  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  cfg.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
+  cfg.dma_buf_count = 6;
+  cfg.dma_buf_len = 512;
+  cfg.use_apll = false;
+
+  i2s_pin_config_t pins = {};
+  pins.mck_io_num = I2S_PIN_NO_CHANGE;
+  pins.bck_io_num = MIC_PIN_SCK;
+  pins.ws_io_num = MIC_PIN_WS;
+  pins.data_out_num = I2S_PIN_NO_CHANGE;
+  pins.data_in_num = MIC_PIN_SD;
+
+  i2s_driver_install(MIC_PORT, &cfg, 0, NULL);
+  i2s_set_pin(MIC_PORT, &pins);
+  i2s_zero_dma_buffer(MIC_PORT);
+}
+
+void setupSpeaker() {
+  i2s_config_t cfg = {};
+  cfg.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX);
+  cfg.sample_rate = SAMPLE_RATE;
+  cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
+  cfg.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;  // estéreo: mandamos o mesmo som nos dois lados
+  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  cfg.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
+  cfg.dma_buf_count = 8;
+  cfg.dma_buf_len = 512;
+  cfg.use_apll = false;
+  cfg.tx_desc_auto_clear = true;  // silêncio quando acabar o áudio
+
+  i2s_pin_config_t pins = {};
+  pins.mck_io_num = I2S_PIN_NO_CHANGE;
+  pins.bck_io_num = SPK_PIN_BCLK;
+  pins.ws_io_num = SPK_PIN_LRC;
+  pins.data_out_num = SPK_PIN_DIN;
+  pins.data_in_num = I2S_PIN_NO_CHANGE;
+
+  i2s_driver_install(SPK_PORT, &cfg, 0, NULL);
+  i2s_set_pin(SPK_PORT, &pins);
+  i2s_zero_dma_buffer(SPK_PORT);
+}
+
+// volume com curva (fica mais natural ao ouvido)
+inline int32_t applyVolume(int32_t s) {
+  float v = volume / 100.0f;
+  return (int32_t)(s * v * v);
+}
+
+void setSpeakerRate(uint32_t rate) {
+  if (rate == spkRate) return;
+  i2s_set_sample_rates(SPK_PORT, rate);
+  spkRate = rate;
+}
+
+// toca PCM 16 bits mono no alto-falante
+void playPcm(const uint8_t* data, size_t len) {
+  static int16_t stereo[1024];
+  const int16_t* mono = (const int16_t*)data;
+  size_t samples = len / 2;
+  size_t i = 0;
+  while (i < samples) {
+    size_t n = min((size_t)512, samples - i);
+    for (size_t k = 0; k < n; k++) {
+      int16_t s = (int16_t)constrain(applyVolume(mono[i + k]), -32768, 32767);
+      stereo[2 * k] = s;
+      stereo[2 * k + 1] = s;
+    }
+    size_t written;
+    i2s_write(SPK_PORT, stereo, n * 4, &written, portMAX_DELAY);
+    i += n;
+  }
+}
+
+// bipe senoidal (bloqueia pelo tempo do bipe)
+void beep(int freq, int ms, float level = 0.35f) {
+  static int16_t buf[256];
+  setSpeakerRate(SAMPLE_RATE);
+  int total = SAMPLE_RATE * ms / 1000;
+  float phase = 0, step = 2 * PI * freq / SAMPLE_RATE;
+  int vol = max(volume, 25);
+  while (total > 0) {
+    int n = min(128, total);
+    for (int k = 0; k < n; k++) {
+      float env = 1.0f;
+      int16_t s = (int16_t)(sinf(phase) * 32767 * level * (vol / 100.0f) * env);
+      buf[2 * k] = s;
+      buf[2 * k + 1] = s;
+      phase += step;
+    }
+    size_t written;
+    i2s_write(SPK_PORT, buf, n * 4, &written, portMAX_DELAY);
+    total -= n;
+  }
+}
+
+// lê o microfone e envia ao servidor em blocos de 128 ms
+void streamMic() {
+  static int32_t raw[512];
+  static int16_t out[2048];
+  static size_t outCount = 0;
+
+  size_t bytesRead = 0;
+  i2s_read(MIC_PORT, raw, sizeof(raw), &bytesRead, pdMS_TO_TICKS(20));
+  size_t n = bytesRead / 4;
+  for (size_t i = 0; i < n; i++) {
+    float s = (float)(raw[i] >> 14);          // amostra de 24 bits alinhada à esquerda
+    dcOffset = dcOffset * 0.995f + s * 0.005f; // remove o "nível DC"
+    float v = (s - dcOffset) * micGain / 2.0f;  // ganho 16 (padrão) ≈ 8x
+    out[outCount++] = (int16_t)constrain((int32_t)v, -32768, 32767);
+    if (outCount == 2048) {
+      ws.sendBIN((uint8_t*)out, outCount * 2);
+      outCount = 0;
+    }
+  }
+}
+
+void flushMic() {
+  static int32_t trash[512];
+  size_t r;
+  i2s_read(MIC_PORT, trash, sizeof(trash), &r, 0);
+}
+
+// ======================================================================
+//                                 LED
+// ======================================================================
+
+void updateLed() {
+  unsigned long t = millis();
+  bool on = false;
+  if (WiFi.status() != WL_CONNECTED || !wsConnected) on = (t / 120) % 8 == 0;  // piscadinha: sem conexão
+  else if (ringing) on = (t / 150) % 2;
+  else if (!ledEnabled) on = false;
+  else if (serverState == "listening") on = true;
+  else if (serverState == "thinking") on = (t / 100) % 2;
+  else if (serverState == "speaking") on = (t / 400) % 2;
+  else if (serverState == "music" || serverState == "paused") on = (t / 1000) % 2;
+  digitalWrite(LED_PIN, on ? HIGH : LOW);
+}
+
+// ======================================================================
+//                              WEBSOCKET
+// ======================================================================
+
+void sendJson(const JsonDocument& doc) {
+  String s;
+  serializeJson(doc, s);
+  ws.sendTXT(s);
+}
+
+void sendType(const char* type) {
+  JsonDocument doc;
+  doc["type"] = type;
+  sendJson(doc);
+}
+
+void stopRinging(bool notifyServer) {
+  if (!ringing) return;
+  ringing = false;
+  i2s_zero_dma_buffer(SPK_PORT);
+  if (notifyServer) {
+    JsonDocument doc;
+    doc["type"] = "alarm_stopped";
+    doc["id"] = ringingId;
+    sendJson(doc);
+  }
+}
+
+void handleText(uint8_t* payload, size_t length) {
+  JsonDocument doc;
+  if (deserializeJson(doc, payload, length)) return;
+  String type = doc["type"] | "";
+
+  if (type == "config") {
+    mode = doc["mode"] | "button";
+    volume = doc["volume"] | 70;
+    micGain = doc["mic_gain"] | 16;
+    ledEnabled = doc["led"] | true;
+    Serial.printf("[cfg] modo=%s volume=%d ganho=%d\n", mode.c_str(), volume, micGain);
+  } else if (type == "state") {
+    String prev = serverState;
+    serverState = doc["state"] | "idle";
+    if (serverState == "listening" && prev != "listening") {
+      beep(880, 70);
+      flushMic();  // descarta o áudio do próprio bipe
+    }
+  } else if (type == "audio_start") {
+    setSpeakerRate(doc["rate"] | SAMPLE_RATE);
+    playing = true;
+  } else if (type == "audio_end") {
+    playing = false;
+    i2s_zero_dma_buffer(SPK_PORT);
+    setSpeakerRate(SAMPLE_RATE);
+  } else if (type == "alarm") {
+    ringing = true;
+    playing = false;
+    setSpeakerRate(SAMPLE_RATE);
+    ringingId = doc["id"] | -1;
+    ringStarted = millis();
+    playing = false;
+    Serial.printf("[alarme] %s\n", (const char*)(doc["label"] | ""));
+  } else if (type == "alarm_stop") {
+    stopRinging(false);
+  } else if (type == "beep") {
+    String kind = doc["kind"] | "ok";
+    if (kind == "error") { beep(330, 150); beep(220, 220); }
+    else beep(1047, 90);
+  } else if (type == "no_speech") {
+    beep(440, 80);
+  }
+}
+
+void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
+  switch (type) {
+    case WStype_CONNECTED:
+      wsConnected = true;
+      serverState = "idle";
+      Serial.println("[ws] conectado ao servidor");
+      beep(660, 60); beep(990, 80);
+      break;
+    case WStype_DISCONNECTED:
+      if (wsConnected) Serial.println("[ws] desconectado");
+      wsConnected = false;
+      playing = false;
+      serverState = "idle";
+      break;
+    case WStype_TEXT:
+      handleText(payload, length);
+      break;
+    case WStype_BIN:
+      if (playing && !ringing) playPcm(payload, length);
+      break;
+    default:
+      break;
+  }
+}
+
+void connectWebSocket() {
+  String path = "/ws/device?token=" + deviceToken + "&id=" + deviceId + "&fw=" + FW_VERSION;
+  ws.begin(serverHost.c_str(), serverPort, path.c_str());
+  ws.onEvent(onWsEvent);
+  ws.setReconnectInterval(3000);
+  ws.enableHeartbeat(15000, 4000, 2);
+}
+
+// ======================================================================
+//                     WI-FI + PORTAL DE CONFIGURAÇÃO
+// ======================================================================
+
+void loadPrefs() {
+  prefs.begin("assistente", true);
+  serverHost = prefs.getString("host", "");
+  serverPort = prefs.getUShort("port", 8000);
+  deviceToken = prefs.getString("token", "");
+  deviceName = prefs.getString("name", "");
+  prefs.end();
+}
+
+void runPortal(bool force) {
+  WiFiManager wm;
+  char portStr[6];
+  snprintf(portStr, sizeof(portStr), "%u", serverPort);
+  WiFiManagerParameter pHost("host", "IP do servidor (PC)", serverHost.c_str(), 64);
+  WiFiManagerParameter pPort("port", "Porta", portStr, 6);
+  WiFiManagerParameter pToken("token", "DEVICE_TOKEN", deviceToken.c_str(), 64);
+  wm.addParameter(&pHost);
+  wm.addParameter(&pPort);
+  wm.addParameter(&pToken);
+  wm.setTitle("Assistente ESP32");
+  wm.setConfigPortalTimeout(force ? 300 : 180);
+  wm.setBreakAfterConfig(true);
+
+  String apName = "Assistente-" + deviceId.substring(deviceId.length() - 4);
+  bool ok;
+  if (force) ok = wm.startConfigPortal(apName.c_str(), AP_PASSWORD);
+  else ok = wm.autoConnect(apName.c_str(), AP_PASSWORD);
+
+  // salva os campos extras sempre que o portal foi aberto
+  if (strlen(pHost.getValue()) > 0) {
+    prefs.begin("assistente", false);
+    prefs.putString("host", pHost.getValue());
+    prefs.putUShort("port", (uint16_t)atoi(pPort.getValue()));
+    prefs.putString("token", pToken.getValue());
+    prefs.end();
+    loadPrefs();
+  }
+  if (!ok && WiFi.status() != WL_CONNECTED) {
+    Serial.println("[wifi] sem conexão, reiniciando...");
+    delay(1000);
+    ESP.restart();
+  }
+}
+
+void factoryReset() {
+  Serial.println("[reset] apagando configurações");
+  beep(440, 120); beep(330, 120); beep(220, 300);
+  WiFiManager wm;
+  wm.resetSettings();
+  prefs.begin("assistente", false);
+  prefs.clear();
+  prefs.end();
+  delay(500);
+  ESP.restart();
+}
+
+// ======================================================================
+//                                BOTÃO
+// ======================================================================
+
+void onShortPress() {
+  if (ringing) {
+    stopRinging(true);
+    return;
+  }
+  if (!wsConnected) {
+    beep(330, 150);
+    return;
+  }
+  if (playing) {
+    playing = false;
+    i2s_zero_dma_buffer(SPK_PORT);
+  }
+  sendType("button");
+}
+
+void handleButton() {
+  static bool wasDown = false;
+  static unsigned long downAt = 0;
+  bool down = digitalRead(BUTTON_PIN) == LOW || digitalRead(BUTTON_EXT_PIN) == LOW;
+  unsigned long now = millis();
+
+  if (down && !wasDown) downAt = now;
+  if (!down && wasDown) {
+    unsigned long held = now - downAt;
+    if (held >= RESET_PRESS_MS) factoryReset();
+    else if (held >= LONG_PRESS_MS) {
+      ws.disconnect();
+      runPortal(true);
+      connectWebSocket();
+    } else if (held > 40) onShortPress();
+  }
+  if (down && now - downAt >= LONG_PRESS_MS) digitalWrite(LED_PIN, (now / (now - downAt >= RESET_PRESS_MS ? 60 : 400)) % 2);
+  wasDown = down;
+}
+
+// ======================================================================
+//                               ALARME
+// ======================================================================
+
+void ringStep() {
+  // padrão "bi-bi-bi ... pausa", não bloqueia por muito tempo
+  unsigned long t = (millis() - ringStarted) % 1200;
+  if (t < 600 && (t / 150) % 2 == 0) beep(988, 40, 0.5f);
+  else delay(10);
+  if (millis() - ringStarted > 120000) stopRinging(true);  // 2 minutos no máximo
+}
+
+// ======================================================================
+//                            SETUP / LOOP
+// ======================================================================
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(BUTTON_EXT_PIN, INPUT_PULLUP);
+  pinMode(LED_PIN, OUTPUT);
+
+  WiFi.mode(WIFI_STA);
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  char id[20];
+  snprintf(id, sizeof(id), "esp32-%02x%02x%02x", mac[3], mac[4], mac[5]);
+  deviceId = id;
+  Serial.printf("\n[boot] Assistente ESP32 %s — id %s\n", FW_VERSION, id);
+
+  setupSpeaker();
+  setupMic();
+  loadPrefs();
+
+  runPortal(serverHost.isEmpty() || deviceToken.isEmpty());
+  WiFi.setSleep(false);  // menos atraso no áudio
+  Serial.printf("[wifi] conectado: %s  servidor: %s:%u\n", WiFi.localIP().toString().c_str(),
+                serverHost.c_str(), serverPort);
+
+  connectWebSocket();
+}
+
+void loop() {
+  ws.loop();
+  handleButton();
+  updateLed();
+
+  if (ringing) {
+    ringStep();
+    return;
+  }
+
+  bool shouldStream = wsConnected && !playing &&
+                      (serverState == "listening" || (mode == "wake" && serverState == "idle"));
+  if (shouldStream) streamMic();
+  else {
+    flushMic();
+    delay(2);
+  }
+}
