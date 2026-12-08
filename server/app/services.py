@@ -145,6 +145,7 @@ async def transcribe(pcm: bytes) -> str:
 
 
 # ======================= Voz (TTS) =======================
+# Edge TTS (online, vozes neurais) e Piper (offline). Modo "auto": Edge e, se falhar, Piper.
 
 async def tts_mp3(text: str) -> bytes:
     import edge_tts
@@ -159,8 +160,70 @@ async def tts_mp3(text: str) -> bytes:
     return bytes(audio)
 
 
-def mp3_to_pcm(mp3: bytes) -> bytes:
+def to_pcm(audio: bytes) -> bytes:
+    """Qualquer MP3/WAV → PCM 16 bits mono 16 kHz."""
     import miniaudio
-    decoded = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16,
+    decoded = miniaudio.decode(audio, output_format=miniaudio.SampleFormat.SIGNED16,
                                nchannels=1, sample_rate=SAMPLE_RATE)
     return decoded.samples.tobytes()
+
+
+mp3_to_pcm = to_pcm  # nome antigo
+
+_piper_voice = None
+_piper_path = None
+
+
+def piper_status() -> str | None:
+    """None = ok; senão, o motivo."""
+    try:
+        import piper  # noqa: F401
+    except ImportError:
+        return "pacote piper-tts não instalado (pip install piper-tts)"
+    path = _piper_model_path()
+    if not path.exists():
+        return f"voz Piper não encontrada em {path} (rode scripts/baixar_voz_piper.py)"
+    return None
+
+
+def _piper_model_path() -> Path:
+    path = Path(db.get_setting("piper_model_path"))
+    return path if path.is_absolute() else SERVER_DIR / path
+
+
+def _piper_wav(text: str) -> bytes:
+    global _piper_voice, _piper_path
+    problem = piper_status()
+    if problem:
+        raise RuntimeError(problem)
+    from piper import PiperVoice
+    path = _piper_model_path()
+    if _piper_voice is None or _piper_path != path:
+        _piper_voice = PiperVoice.load(str(path))
+        _piper_path = path
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        if hasattr(_piper_voice, "synthesize_wav"):   # piper-tts >= 1.3
+            _piper_voice.synthesize_wav(text, wav)
+        else:                                          # versões antigas
+            _piper_voice.synthesize(text, wav)
+    return buf.getvalue()
+
+
+async def tts_audio(text: str) -> tuple[bytes, str]:
+    """Retorna (áudio, mime) conforme o motor escolhido."""
+    engine = db.get_setting("tts_engine") or "auto"
+    if engine in ("edge", "auto"):
+        try:
+            return await tts_mp3(text), "audio/mpeg"
+        except Exception as exc:
+            if engine == "edge":
+                raise
+            log.info("Edge TTS indisponível (%s), usando Piper", exc)
+    return await asyncio.to_thread(_piper_wav, text), "audio/wav"
+
+
+async def tts_pcm(text: str) -> bytes:
+    """Fala pronta para o ESP32 (PCM 16 kHz)."""
+    audio, _ = await tts_audio(text)
+    return await asyncio.to_thread(to_pcm, audio)
