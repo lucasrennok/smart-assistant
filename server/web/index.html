@@ -108,13 +108,40 @@
           <button class="btn primary" type="submit">Criar</button>
         </form>
         <div id="lists" class="lists-grid"></div>
+        <div class="card" style="margin-top:14px">
+          <h3>Notas</h3>
+          <p class="hint">Coisas que você pediu para ela lembrar (“lembra que a vaga do carro é a 32”).</p>
+          <div id="notes" class="history"></div>
+          <form id="note-form" class="list-add" style="margin-top:8px">
+            <input id="note-text" placeholder="Nova nota" required>
+            <button class="btn small" type="submit">+</button>
+          </form>
+        </div>
         <p class="hint">Por voz: “adiciona leite e ovos na lista de compras”, “anota estudar pra prova”, “o que tem na lista de compras?”, “já comprei leite”.</p>
       </section>
 
       <!-- Aparelhos -->
       <section id="tab-devices" class="panel">
         <header class="panel-head"><h2>Aparelhos</h2></header>
+        <div id="home-card" class="card hidden">
+          <h3>Casa</h3>
+          <div id="home-list" class="home-grid"></div>
+        </div>
+        <form id="announce-form" class="card ask-row">
+          <input id="announce-text" placeholder="Anunciar em todos os alto-falantes…" required>
+          <button class="btn primary" type="submit">📢 Anunciar</button>
+        </form>
         <div id="device-list" class="list"></div>
+        <div class="card">
+          <h3>Atualizar firmware pelo Wi-Fi</h3>
+          <p class="hint">No PlatformIO, clique em Build. Envie o arquivo <code>firmware/.pio/build/esp32dev/firmware.bin</code> aqui
+            e depois clique em “Atualizar firmware” no aparelho.</p>
+          <div class="ask-row" style="margin-top:8px">
+            <input id="fw-file" type="file" accept=".bin">
+            <button id="fw-upload" class="btn" type="button">Enviar</button>
+          </div>
+          <p id="fw-info" class="hint"></p>
+        </div>
         <div class="card muted-card">
           <h3>Conectar um ESP32 novo</h3>
           <ol>
@@ -180,6 +207,49 @@
           </div>
 
           <div class="card form-grid">
+            <h3 class="wide">Modo noite</h3>
+            <label class="check wide"><input type="checkbox" name="night_enabled"> Ativar modo noite</label>
+            <label>Começa às <input name="night_start" type="time"></label>
+            <label>Termina às <input name="night_end" type="time"></label>
+            <label>Volume máximo à noite <input name="night_volume" type="number" min="0" max="100"></label>
+            <label>Volume do despertador <input name="alarm_volume" type="number" min="10" max="100"></label>
+            <label class="check wide"><input type="checkbox" name="night_led"> Manter LED ligado à noite</label>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Casa inteligente</h3>
+            <p class="hint wide">Fale “liga a luz do quarto”, “apaga as luzes”, “abre o portão”. Tipos:
+              <b>Tasmota</b> (ligar = IP) · <b>HTTP</b> (ligar/desligar = URL; use “POST ” na frente se precisar) ·
+              <b>Home Assistant</b> (ligar = entity_id, ex.: light.sala) · <b>MQTT</b> (topico=payload).</p>
+            <div id="home-editor" class="wide editor"></div>
+            <button id="home-add" type="button" class="btn small wide">+ Aparelho</button>
+            <label>Home Assistant: URL <input name="ha_url" placeholder="http://homeassistant.local:8123"></label>
+            <label>Home Assistant: token <input name="ha_token" type="password" autocomplete="off"></label>
+            <label>MQTT: servidor <input name="mqtt_host" placeholder="192.168.0.10"></label>
+            <label>MQTT: porta <input name="mqtt_port" type="number"></label>
+            <label>MQTT: usuário <input name="mqtt_user" autocomplete="off"></label>
+            <label>MQTT: senha <input name="mqtt_password" type="password" autocomplete="off"></label>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Rotinas</h3>
+            <p class="hint wide">Uma frase (ou horário) que executa vários comandos, um por linha, como se você falasse cada um.
+              Diga o nome da rotina (“boa noite”) ou “executa a rotina boa noite”.</p>
+            <div id="routine-editor" class="wide editor"></div>
+            <button id="routine-add" type="button" class="btn small wide">+ Rotina</button>
+          </div>
+
+          <div class="card form-grid">
+            <h3 class="wide">Telegram</h3>
+            <p class="hint wide">Fale com a assistente de qualquer lugar e receba alarmes e lembretes no celular.
+              Crie um bot com o <b>BotFather</b> no Telegram, cole o token, salve e mande uma mensagem para o bot: ele responde com o seu chat ID.</p>
+            <label class="wide">Token do bot <input name="telegram_token" type="password" autocomplete="off"></label>
+            <label class="wide">Chats autorizados (IDs separados por vírgula) <input name="telegram_chats" placeholder="123456789"></label>
+            <label class="check wide"><input type="checkbox" name="telegram_notify"> Mandar alarmes, timers e lembretes para o Telegram</label>
+            <p id="telegram-status" class="hint wide"></p>
+          </div>
+
+          <div class="card form-grid">
             <h3 class="wide">Música</h3>
             <label class="wide">Pasta de músicas no PC <input name="music_folder" placeholder="musicas"></label>
             <label class="wide">Rádios (uma por linha: Nome=URL do stream) <textarea name="radios" rows="3" placeholder="Minha Rádio=https://exemplo.com/stream.mp3"></textarea></label>
@@ -203,6 +273,15 @@
 
           <div class="card form-grid">
             <h3 class="wide">Voz e escuta</h3>
+            <label>Motor de voz
+              <select name="tts_engine">
+                <option value="auto">Automático (Edge; sem internet, Piper)</option>
+                <option value="edge">Edge (online, mais natural)</option>
+                <option value="piper">Piper (offline)</option>
+              </select>
+            </label>
+            <p id="piper-status" class="hint"></p>
+            <label class="check wide"><input type="checkbox" name="follow_up"> Conversa contínua: volta a ouvir quando a resposta for uma pergunta</label>
             <label>Voz
               <select name="tts_voice">
                 <option value="pt-BR-FranciscaNeural">Francisca (feminina)</option>
@@ -227,6 +306,15 @@
             <button id="logout" type="button" class="btn ghost">Sair</button>
           </div>
         </form>
+
+        <div class="card form-grid">
+          <h3 class="wide">Segurança</h3>
+          <p class="hint wide">Depois de 5 tokens errados, o IP fica bloqueado por 10 minutos. Troque um token se ele vazou:
+            o do aparelho é entregue automaticamente aos ESP32 conectados (e aos que conectarem com o antigo até o servidor reiniciar).</p>
+          <button id="rotate-admin" type="button" class="btn">Trocar ADMIN_TOKEN</button>
+          <button id="rotate-device" type="button" class="btn">Trocar DEVICE_TOKEN</button>
+          <p id="token-out" class="hint wide"></p>
+        </div>
 
         <div class="card">
           <div class="row-between"><h3>Histórico</h3><button id="clear-history" class="btn ghost small">Limpar</button></div>

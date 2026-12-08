@@ -100,9 +100,9 @@ async function loadChat() {
     if (r.reply) addBubble(r.reply, "bot");
   });
 }
-function playMp3(b64) {
+function playAudio(b64, mime) {
   if (!b64) return;
-  const audio = new Audio("data:audio/mpeg;base64," + b64);
+  const audio = new Audio(`data:${mime || "audio/mpeg"};base64,${b64}`);
   audio.play().catch(() => {});
 }
 async function showReply(promise, thinkingText) {
@@ -113,7 +113,7 @@ async function showReply(promise, thinkingText) {
     if (r.text && thinkingText === "Ouvindo…") addBubble(r.text, "user", "voz");
     if (!r.text && !r.reply) { addBubble("Não entendi o áudio. Tente de novo.", "bot"); return; }
     if (r.reply) addBubble(r.reply, "bot");
-    playMp3(r.audio);
+    playAudio(r.audio, r.audio_mime);
     refreshStatus();
   } catch (e) {
     thinking.remove();
@@ -374,7 +374,26 @@ $("#event-list").addEventListener("click", async (e) => {
 });
 
 // ---------------- listas ----------------
+async function loadNotes() {
+  const all = await api("/api/notes");
+  $("#notes").innerHTML = all.length ? all.map((n) => `
+    <div class="list-item"><span>${esc(n.text)}</span>
+      <button type="button" data-delnote="${n.id}" title="Apagar">✕</button></div>`).join("")
+    : `<p class="hint">Nenhuma nota ainda.</p>`;
+}
+$("#note-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await api("/api/notes", { method: "POST", body: { name: $("#note-text").value.trim() } });
+  $("#note-text").value = "";
+  loadNotes();
+});
+$("#notes").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-delnote]");
+  if (b) { await api("/api/notes/" + b.dataset.delnote, { method: "DELETE" }); loadNotes(); }
+});
+
 async function loadLists() {
+  loadNotes().catch(() => {});
   const all = await api("/api/lists");
   $("#lists").innerHTML = all.map((l) => `
     <div class="card list-card" data-list="${l.id}">
@@ -438,6 +457,8 @@ function renderDevices() {
       <div class="sub" style="color:var(--muted);font-size:.85rem">${esc(d.id)}${d.ip ? " · " + esc(d.ip) : ""}${d.fw ? " · fw " + esc(d.fw) : ""}
         ${d.last_text ? `<br>Último pedido: “${esc(d.last_text)}”` : ""}</div>
       ${d.music ? `<div class="now-playing">♪ ${esc(d.music)}</div>` : ""}
+      ${d.ota ? `<div class="hint">Firmware: ${esc(d.ota)}</div>` : ""}
+      ${d.night ? `<div class="hint">🌙 modo noite ativo</div>` : ""}
       ${d.online ? `<div class="music-row">
         <input data-music-q placeholder="Música, artista ou rádio (vazio = sua pasta)">
         <button class="btn small" data-music="play">▶ Tocar</button>
@@ -460,6 +481,7 @@ function renderDevices() {
         <button class="btn small" data-act="beep" ${d.online ? "" : "disabled"}>Bipe</button>
         <button class="btn small" data-act="listen" ${d.online ? "" : "disabled"}>Ouvir agora</button>
         <button class="btn small" data-act="say" ${d.online ? "" : "disabled"}>Falar texto…</button>
+        <button class="btn small" data-act="ota" ${d.online ? "" : "disabled"}>Atualizar firmware</button>
         <button class="btn ghost small danger" data-act="forget">Esquecer</button>
       </div>
     </div>`).join("");
@@ -467,7 +489,48 @@ function renderDevices() {
 async function loadDevices() {
   await refreshStatus();
   renderDevices();
+  renderHome();
+  loadFirmwareInfo();
 }
+
+// ---- casa ----
+function renderHome() {
+  const items = (state.settings.home_devices || []).filter((d) => d.name);
+  $("#home-card").classList.toggle("hidden", !items.length);
+  const gate = (n) => /port|cortina|persiana|janela/i.test(n);
+  $("#home-list").innerHTML = items.map((d) => `
+    <div class="home-item"><span>${esc(d.name)}</span>
+      <div><button class="btn small" data-home="${esc(d.name)}" data-on="1">${gate(d.name) ? "Abrir" : "Ligar"}</button>
+      <button class="btn small" data-home="${esc(d.name)}" data-on="0">${gate(d.name) ? "Fechar" : "Desligar"}</button></div></div>`).join("");
+}
+$("#home-list").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-home]");
+  if (!b) return;
+  try { const r = await api("/api/home/power", { method: "POST", body: { name: b.dataset.home, on: b.dataset.on === "1" } }); toast(r.message); }
+  catch (err) { toast(err.message, true); }
+});
+$("#announce-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try { await api("/api/announce", { method: "POST", body: { text: $("#announce-text").value.trim() } }); $("#announce-text").value = ""; toast("Anunciado"); }
+  catch (err) { toast(err.message, true); }
+});
+
+// ---- firmware ----
+async function loadFirmwareInfo() {
+  try {
+    const f = await api("/api/firmware");
+    $("#fw-info").textContent = f.available ? `Firmware no servidor: ${(f.size / 1024).toFixed(0)} KB, enviado em ${fmtDate(f.uploaded)}.` : "Nenhum firmware enviado ainda.";
+  } catch (_) {}
+}
+$("#fw-upload").addEventListener("click", async () => {
+  const file = $("#fw-file").files[0];
+  if (!file) return toast("Escolha o firmware.bin", true);
+  try {
+    await api("/api/firmware", { method: "POST", body: await file.arrayBuffer(), headers: { "Content-Type": "application/octet-stream" } });
+    toast("Firmware enviado");
+    loadFirmwareInfo();
+  } catch (err) { toast(err.message, true); }
+});
 $("#device-list").addEventListener("focusin", () => (devicesEditing = true));
 $("#device-list").addEventListener("focusout", () => (devicesEditing = false));
 $("#device-list").addEventListener("input", (e) => {
@@ -499,7 +562,12 @@ $("#device-list").addEventListener("click", async (e) => {
   if (!b) return;
   const id = encodeURIComponent(b.closest(".device").dataset.id);
   try {
-    if (b.dataset.act === "say") {
+    if (b.dataset.act === "ota") {
+      if (confirm("Atualizar o firmware deste aparelho com o arquivo enviado? Ele vai reiniciar.")) {
+        await api(`/api/devices/${id}/ota`, { method: "POST" });
+        toast("Atualização enviada. O aparelho reinicia sozinho.");
+      }
+    } else if (b.dataset.act === "say") {
       const text = prompt("O que o aparelho deve falar?");
       if (text) await api(`/api/devices/${id}/say`, { method: "POST", body: { text } });
     } else if (b.dataset.act === "forget") {
@@ -514,8 +582,90 @@ $("#device-list").addEventListener("click", async (e) => {
 });
 
 // ---------------- ajustes ----------------
+// ---- editores (casa e rotinas) ----
+const HOME_TYPES = { tasmota: ["IP (ex.: 192.168.0.50)", ""], http: ["URL para ligar/abrir", "URL para desligar/fechar"],
+  homeassistant: ["entity_id (ex.: light.sala)", ""], mqtt: ["topico=payload para ligar", "topico=payload para desligar"] };
+function renderHomeEditor(items) {
+  $("#home-editor").innerHTML = items.map((d, i) => `
+    <div class="editor-row home" data-i="${i}">
+      <label>Nome <input data-k="name" value="${esc(d.name)}" placeholder="Luz do quarto"></label>
+      <label>Tipo <select data-k="type">${Object.keys(HOME_TYPES).map((t) => `<option value="${t}" ${d.type === t ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label>Ligar / abrir <input data-k="on" value="${esc(d.on)}" placeholder="${HOME_TYPES[d.type || "tasmota"][0]}"></label>
+      <label>Desligar / fechar <input data-k="off" value="${esc(d.off)}" placeholder="${HOME_TYPES[d.type || "tasmota"][1] || "(não usado)"}"></label>
+      <button type="button" class="btn ghost small danger" data-remove>✕</button>
+    </div>`).join("") || `<p class="hint">Nenhum aparelho cadastrado.</p>`;
+}
+function readHomeEditor() {
+  return [...document.querySelectorAll("#home-editor .editor-row")].map((row) => {
+    const get = (k) => row.querySelector(`[data-k="${k}"]`).value.trim();
+    return { name: get("name"), type: get("type"), on: get("on"), off: get("off") };
+  }).filter((d) => d.name);
+}
+$("#home-add").addEventListener("click", () => renderHomeEditor([...readHomeEditor(), { name: "", type: "tasmota", on: "", off: "" }]));
+$("#home-editor").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-remove]")) return;
+  const i = +e.target.closest(".editor-row").dataset.i;
+  const rows = [...document.querySelectorAll("#home-editor .editor-row")].map((row) => {
+    const get = (k) => row.querySelector(`[data-k="${k}"]`).value.trim();
+    return { name: get("name"), type: get("type"), on: get("on"), off: get("off") };
+  });
+  rows.splice(i, 1);
+  renderHomeEditor(rows);
+});
+$("#home-editor").addEventListener("change", (e) => {
+  if (e.target.dataset.k === "type") renderHomeEditor([...document.querySelectorAll("#home-editor .editor-row")].map((row) => {
+    const get = (k) => row.querySelector(`[data-k="${k}"]`).value.trim();
+    return { name: get("name"), type: get("type"), on: get("on"), off: get("off") };
+  }));
+});
+
+function renderRoutineEditor(items) {
+  $("#routine-editor").innerHTML = items.map((r, i) => `
+    <div class="editor-row" data-i="${i}">
+      <div class="form-grid">
+        <label>Nome / frase <input data-k="name" value="${esc(r.name)}" placeholder="boa noite"></label>
+        <label>Horário automático (opcional) <input data-k="time" type="time" value="${esc(r.time)}"></label>
+      </div>
+      <div class="days">${DIAS.map((d, j) => `<button type="button" class="day ${(r.days || []).includes(j) ? "on" : ""}" data-day="${j}">${d}</button>`).join("")}
+        <span class="hint">(dias do horário; nenhum = todos)</span></div>
+      <label>Comandos (um por linha) <textarea data-k="phrases" placeholder="apaga as luzes&#10;quais alarmes eu tenho&#10;toca música calma por 30 minutos">${esc((r.phrases || []).join("\n"))}</textarea></label>
+      <div class="editor-actions">
+        <button type="button" class="btn small" data-run>▶ Executar agora</button>
+        <button type="button" class="btn ghost small danger" data-remove>Excluir</button>
+      </div>
+    </div>`).join("") || `<p class="hint">Nenhuma rotina.</p>`;
+}
+function readRoutineEditor() {
+  return [...document.querySelectorAll("#routine-editor .editor-row")].map((row) => ({
+    name: row.querySelector('[data-k="name"]').value.trim(),
+    time: row.querySelector('[data-k="time"]').value,
+    days: [...row.querySelectorAll(".day.on")].map((b) => +b.dataset.day),
+    phrases: row.querySelector('[data-k="phrases"]').value.split("\n").map((x) => x.trim()).filter(Boolean),
+  }));
+}
+$("#routine-add").addEventListener("click", () => renderRoutineEditor([...readRoutineEditor(), { name: "", time: "", days: [], phrases: [] }]));
+$("#routine-editor").addEventListener("click", async (e) => {
+  const day = e.target.closest(".day");
+  if (day) { day.classList.toggle("on"); return; }
+  const row = e.target.closest(".editor-row");
+  if (!row) return;
+  if (e.target.closest("[data-remove]")) {
+    const rows = readRoutineEditor();
+    rows.splice(+row.dataset.i, 1);
+    renderRoutineEditor(rows);
+  } else if (e.target.closest("[data-run]")) {
+    try {
+      fillSettings(await api("/api/settings", { method: "PUT", body: collectSettings() }));
+      await api("/api/routines/run", { method: "POST", body: { name: row.querySelector('[data-k="name"]').value.trim() } });
+      toast("Rotina executada");
+    } catch (err) { toast(err.message, true); }
+  }
+});
+
 function fillSettings(s) {
   state.settings = s;
+  renderHomeEditor(s.home_devices || []);
+  renderRoutineEditor(s.routines || []);
   const form = $("#settings-form");
   Object.entries(s).forEach(([k, v]) => {
     const input = form.elements[k];
@@ -533,6 +683,11 @@ function toggleSttFields() {
 }
 async function loadSettings() {
   fillSettings(await api("/api/settings"));
+  api("/api/integrations").then((i) => {
+    const t = i.telegram;
+    $("#telegram-status").textContent = t.ok ? `Conectado como @${t.bot}.` : t.error ? `Telegram: ${t.error}` : "Telegram desligado (sem token).";
+    $("#piper-status").textContent = i.piper ? `Voz offline: ${i.piper}` : "Voz offline (Piper) pronta.";
+  }).catch(() => {});
   const rows = await api("/api/history?limit=100");
   $("#history").innerHTML = rows.length ? rows.map((r) => `<div><small>${esc(fmtDate(r.ts))} · ${esc(r.source)}${r.device_id ? " · " + esc(r.device_id) : ""}</small><br>
     <b>${esc(r.user_text)}</b><br>${esc(r.reply)}</div>`).join("") : `<p class="hint">Sem histórico.</p>`;
@@ -547,7 +702,7 @@ $("#llm-preset").addEventListener("change", (e) => {
   if (e.target.value === "groq") { form.elements.stt_base_url.value = p.llm_base_url; form.elements.stt_model.value = "whisper-large-v3"; }
 });
 function collectSettings() {
-  const form = $("#settings-form"), out = {};
+  const form = $("#settings-form"), out = { home_devices: readHomeEditor(), routines: readRoutineEditor().filter((r) => r.name) };
   Object.keys(state.settings).forEach((k) => {
     const input = form.elements[k];
     if (!input) return;
@@ -583,6 +738,17 @@ $("#gcal-test").addEventListener("click", async () => {
     toast("Conectado à agenda: " + r.calendar);
   } catch (err) { toast(err.message, true); }
 });
+async function rotate(name) {
+  if (!confirm(`Gerar um ${name} novo? O antigo para de funcionar.`)) return;
+  try {
+    const r = await api("/api/tokens/rotate", { method: "POST", body: { name } });
+    if (name === "ADMIN_TOKEN") { state.token = r.token; store("token", r.token); }
+    $("#token-out").innerHTML = `Novo ${esc(name)}: <code>${esc(r.token)}</code> (guarde agora; também está no server/.env)`;
+  } catch (err) { toast(err.message, true); }
+}
+$("#rotate-admin").addEventListener("click", () => rotate("ADMIN_TOKEN"));
+$("#rotate-device").addEventListener("click", () => rotate("DEVICE_TOKEN"));
+
 $("#clear-history").addEventListener("click", async () => {
   if (!confirm("Apagar todo o histórico?")) return;
   await api("/api/history", { method: "DELETE" });
@@ -594,7 +760,7 @@ function start() {
   $("#hint-ip").textContent = location.hostname === "localhost" ? "IP deste PC (veja no terminal)" : location.hostname;
   $("#hint-port").textContent = location.protocol === "https:" ? "8000" : location.port || "80";
   loadChat().catch(() => {});
-  api("/api/settings").then(fillSettings).catch(() => {});
+  api("/api/settings").then((st) => { fillSettings(st); renderHome(); }).catch(() => {});
   refreshStatus();
   setInterval(refreshStatus, 3000);
   setInterval(() => { if (document.querySelector("#tab-alarms.active")) loadAlarms(); }, 15000);
