@@ -7,8 +7,12 @@
  *
  * Botão (BOOT da placa ou botão externo no GPIO 4):
  *   toque rápido ...... fala com a assistente / interrompe a fala ou a música / para o alarme
- *   segurar 3 s ....... abre o portal de configuração (Wi-Fi, servidor, token)
- *   segurar 10 s ...... apaga tudo e reinicia
+ *   segurar 3 s ....... liga o Bluetooth para trocar o Wi-Fi / servidor
+ *   segurar 10 s ...... apaga tudo (Wi-Fi incluso) e reinicia
+ *
+ * Configuração por Bluetooth: sem Wi-Fi conhecido por perto, o ESP32 liga o BLE e aparece como
+ * "Jorge-XXXX". A página docs/configurar.html (Chrome/Edge) manda a rede, a senha e o servidor.
+ * Depois de conectar no Wi-Fi o Bluetooth desliga e só volta se a rede sumir.
  *
  * Despertador sem servidor: o servidor manda os próximos alarmes (hora em UTC). O ESP32 guarda
  * na memória (NVS), acerta o relógio pela internet (NTP) e toca sozinho se o servidor sumir.
@@ -18,8 +22,8 @@
 #include <HTTPUpdate.h>
 #include <Preferences.h>
 #include <WebSocketsClient.h>
+#include <NimBLEDevice.h>
 #include <WiFi.h>
-#include <WiFiManager.h>
 #include <driver/i2s.h>
 #include <math.h>
 #include <sys/time.h>
@@ -37,7 +41,7 @@ Adafruit_NeoPixel ring(LED_RING_COUNT, LED_RING_PIN, NEO_GRB + NEO_KHZ800);
 
 // ---------------- configuração salva ----------------
 Preferences prefs;
-String serverHost, deviceToken, deviceName, deviceId;
+String serverHost, deviceToken, deviceName, deviceId, wifiSsid, wifiPass;
 uint16_t serverPort = 8000;
 
 // ---------------- estado ----------------
@@ -66,6 +70,15 @@ struct LocalAlarm {
 LocalAlarm localAlarms[MAX_LOCAL_ALARMS];
 int localAlarmCount = 0;
 bool reconnectPending = false;
+
+// Bluetooth de configuração
+bool bleActive = false;
+NimBLECharacteristic* bleStatus = nullptr;
+String blePending;
+volatile bool bleHasPending = false;
+unsigned long bleOffAt = 0;       // quando desligar o BLE depois de conectar no Wi-Fi
+unsigned long bleManualUntil = 0; // pedido pelo botão: não volta sozinho para a rede antiga por 5 min
+bool wsStarted = false;
 
 // ======================================================================
 //                                ÁUDIO
@@ -214,7 +227,10 @@ void updateRing(unsigned long t) {
   ring.setBrightness(bright);
   ring.clear();
   bool online = WiFi.status() == WL_CONNECTED && wsConnected;
-  if (!online) {
+  if (bleActive && WiFi.status() != WL_CONNECTED) {
+    uint8_t v = 40 + (uint8_t)(150 * (0.5f + 0.5f * sinf(t / 400.0f)));
+    ring.fill(ring.Color(0, 0, v));  // azul pulsando: esperando configuração por Bluetooth
+  } else if (!online) {
     if ((t / 500) % 2) ring.setPixelColor(0, ring.Color(255, 0, 0));
   } else if (ringing) {
     uint32_t c = (t / 250) % 2 ? ring.Color(255, 120, 0) : 0;
@@ -242,7 +258,8 @@ void updateLed() {
   updateRing(t);
 #endif
   bool on = false;
-  if (WiFi.status() != WL_CONNECTED || !wsConnected) on = (t / 120) % 8 == 0;  // piscadinha: sem conexão
+  if (bleActive && WiFi.status() != WL_CONNECTED) on = (t / 150) % 10 == 0 || (t / 150) % 10 == 2;  // pisca-pisca: Bluetooth
+  else if (WiFi.status() != WL_CONNECTED || !wsConnected) on = (t / 120) % 8 == 0;  // piscadinha: sem conexão
   else if (ringing) on = (t / 150) % 2;
   else if (!ledEnabled) on = false;
   else if (serverState == "listening") on = true;
@@ -298,6 +315,29 @@ void markAlarmFired(int id) {
 }
 
 bool clockValid() { return time(nullptr) > 1700000000; }
+
+// o relógio sobrevive a reinícios por software (memória RTC), para o despertador funcionar
+// mesmo quando o ESP32 reinicia sem internet para ligar o Bluetooth
+RTC_NOINIT_ATTR uint32_t savedEpoch;
+RTC_NOINIT_ATTR uint32_t savedMagic;
+#define CLOCK_MAGIC 0xC10C4B1Eu
+
+void restartKeepingClock() {
+  if (clockValid()) {
+    savedEpoch = (uint32_t)time(nullptr) + 2;
+    savedMagic = CLOCK_MAGIC;
+  }
+  ESP.restart();
+}
+
+void restoreClock() {
+  if (savedMagic == CLOCK_MAGIC && savedEpoch > 1700000000u && !clockValid()) {
+    struct timeval tv = {(time_t)savedEpoch, 0};
+    settimeofday(&tv, nullptr);
+    Serial.println("[relógio] recuperado depois do reinício");
+  }
+  savedMagic = 0;
+}
 
 void startRinging(int id) {
   ringing = true;
@@ -493,7 +533,7 @@ void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
 }
 
 void connectWebSocket() {
-  String path = "/ws/device?token=" + deviceToken + "&id=" + deviceId + "&fw=" + FW_VERSION;
+  String path = String("/ws/device?token=") + deviceToken + "&id=" + deviceId + "&fw=" + FW_VERSION;
   ws.begin(serverHost.c_str(), serverPort, path.c_str());
   ws.onEvent(onWsEvent);
   ws.setReconnectInterval(3000);
@@ -510,52 +550,224 @@ void loadPrefs() {
   serverPort = prefs.getUShort("port", 8000);
   deviceToken = prefs.getString("token", "");
   deviceName = prefs.getString("name", "");
+  wifiSsid = prefs.getString("ssid", "");
+  wifiPass = prefs.getString("wpass", "");
   prefs.end();
 }
 
-void runPortal(bool force) {
-  WiFiManager wm;
-  char portStr[6];
-  snprintf(portStr, sizeof(portStr), "%u", serverPort);
-  WiFiManagerParameter pHost("host", "IP do servidor (PC)", serverHost.c_str(), 64);
-  WiFiManagerParameter pPort("port", "Porta", portStr, 6);
-  WiFiManagerParameter pToken("token", "DEVICE_TOKEN", deviceToken.c_str(), 64);
-  wm.addParameter(&pHost);
-  wm.addParameter(&pPort);
-  wm.addParameter(&pToken);
-  wm.setTitle("Assistente ESP32");
-  wm.setConfigPortalTimeout(force ? 300 : 180);
-  wm.setBreakAfterConfig(true);
-
-  String apName = "Assistente-" + deviceId.substring(deviceId.length() - 4);
-  bool ok;
-  if (force) ok = wm.startConfigPortal(apName.c_str(), AP_PASSWORD);
-  else ok = wm.autoConnect(apName.c_str(), AP_PASSWORD);
-
-  // salva os campos extras sempre que o portal foi aberto
-  if (strlen(pHost.getValue()) > 0) {
-    prefs.begin("assistente", false);
-    prefs.putString("host", pHost.getValue());
-    prefs.putUShort("port", (uint16_t)atoi(pPort.getValue()));
-    prefs.putString("token", pToken.getValue());
-    prefs.end();
-    loadPrefs();
+bool connectWifi(uint32_t timeoutMs) {
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  if (wifiSsid.isEmpty()) WiFi.begin();  // tenta a rede salva pelo firmware antigo, se houver
+  else WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs) {
+    delay(200);
+    updateLed();
   }
-  if (!ok && WiFi.status() != WL_CONNECTED) {
-    Serial.println("[wifi] sem conexão, reiniciando...");
-    delay(1000);
-    ESP.restart();
+  return WiFi.status() == WL_CONNECTED;
+}
+
+// Wi-Fi conectado: acerta o relógio e conecta no servidor
+void onWifiConnected() {
+  configTime(0, 0, NTP_SERVER, "time.google.com");  // relógio em UTC (os alarmes vêm em UTC)
+  Serial.printf("[wifi] conectado em %s: %s  servidor: %s:%u\n", WiFi.SSID().c_str(),
+                WiFi.localIP().toString().c_str(), serverHost.c_str(), serverPort);
+  if (!serverHost.isEmpty() && !deviceToken.isEmpty() && !wsStarted) {
+    connectWebSocket();
+    wsStarted = true;
   }
+}
+
+// ---------------- Bluetooth (BLE) ----------------
+
+class ConfigCallbacks : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c) override {
+    std::string value = c->getValue();
+    blePending = String(value.c_str());
+    bleHasPending = true;  // processado no loop (fora da tarefa do Bluetooth)
+  }
+};
+
+void bleSetStatus(JsonDocument& doc) {
+  if (!bleStatus) return;
+  String s;
+  serializeJson(doc, s);
+  bleStatus->setValue((const uint8_t*)s.c_str(), s.length());
+  bleStatus->notify();
+}
+
+void bleReadyStatus() {
+  JsonDocument doc;
+  doc["st"] = "ready";
+  doc["id"] = deviceId;
+  doc["fw"] = FW_VERSION;
+  doc["ssid"] = wifiSsid;
+  doc["host"] = serverHost;
+  bleSetStatus(doc);
+}
+
+void startBle() {
+  if (bleActive) return;
+  WiFi.setSleep(true);  // obrigatório com Wi-Fi e Bluetooth ligados juntos
+  String name = String(BLE_NAME_PREFIX) + deviceId.substring(deviceId.length() - 4);
+  NimBLEDevice::init(name.c_str());
+  NimBLEDevice::setMTU(517);
+  NimBLEServer* server = NimBLEDevice::createServer();
+  NimBLEService* service = server->createService(BLE_SERVICE_UUID);
+  NimBLECharacteristic* config = service->createCharacteristic(BLE_CONFIG_UUID, NIMBLE_PROPERTY::WRITE);
+  config->setCallbacks(new ConfigCallbacks());
+  bleStatus = service->createCharacteristic(BLE_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  service->start();
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(BLE_SERVICE_UUID);
+  adv->setScanResponse(true);
+  adv->start();
+  bleActive = true;
+  bleReadyStatus();
+  Serial.printf("[ble] Bluetooth ligado: procure por %s\n", name.c_str());
+  beep(784, 80); beep(988, 80); beep(1175, 120);
+}
+
+void stopBle() {
+  if (!bleActive) return;
+  NimBLEDevice::deinit(true);
+  bleStatus = nullptr;
+  bleActive = false;
+  WiFi.setSleep(false);  // sem Bluetooth: Wi-Fi sem economia de energia (menos atraso no áudio)
+  Serial.println("[ble] Bluetooth desligado");
+}
+
+void bleScanNetworks() {
+  int n = WiFi.scanNetworks();
+  JsonDocument out;
+  out["st"] = "scan";
+  JsonArray nets = out["nets"].to<JsonArray>();
+  for (int i = 0; i < n && nets.size() < 12; i++) {
+    String ssid = WiFi.SSID(i);
+    if (ssid.isEmpty()) continue;
+    bool dup = false;
+    for (JsonObject o : nets)
+      if (o["s"] == ssid) dup = true;
+    if (dup) continue;
+    JsonObject o = nets.add<JsonObject>();
+    o["s"] = ssid;
+    o["r"] = WiFi.RSSI(i);
+    o["l"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+  }
+  WiFi.scanDelete();
+  while (measureJson(out) > 500 && nets.size() > 0) nets.remove(nets.size() - 1);  // cabe numa leitura BLE
+  bleSetStatus(out);
+}
+
+void bleApplyWifi(JsonDocument& doc) {
+  String ssid = doc["ssid"] | "";
+  if (ssid.isEmpty()) return;
+  wifiSsid = ssid;
+  wifiPass = doc["pass"] | "";
+  String host = doc["host"] | "";
+  String token = doc["token"] | "";
+  prefs.begin("assistente", false);
+  prefs.putString("ssid", wifiSsid);
+  prefs.putString("wpass", wifiPass);
+  if (!host.isEmpty()) prefs.putString("host", host);
+  if (!token.isEmpty()) prefs.putString("token", token);
+  prefs.putUShort("port", (uint16_t)(doc["port"] | 8000));
+  prefs.end();
+  loadPrefs();
+
+  JsonDocument st;
+  st["st"] = "connecting";
+  bleSetStatus(st);
+  WiFi.disconnect();
+  delay(200);
+  JsonDocument result;
+  if (connectWifi(WIFI_TIMEOUT_MS)) {
+    result["st"] = "ok";
+    result["ip"] = WiFi.localIP().toString();
+    bleSetStatus(result);
+    if (wsStarted) {
+      ws.disconnect();
+      wsStarted = false;
+    }
+    onWifiConnected();
+    bleOffAt = millis() + 4000;  // dá tempo da página receber o "ok"
+  } else {
+    result["st"] = "fail";
+    result["err"] = WiFi.status() == WL_NO_SSID_AVAIL ? "rede não encontrada" : "senha errada ou sinal fraco";
+    bleSetStatus(result);
+  }
+}
+
+void handleBle() {
+  if (!bleActive) return;
+  if (bleHasPending) {
+    bleHasPending = false;
+    JsonDocument doc;
+    if (!deserializeJson(doc, blePending)) {
+      String cmd = doc["cmd"] | "";
+      if (cmd == "scan") bleScanNetworks();
+      else if (cmd == "wifi") bleApplyWifi(doc);
+      else if (cmd == "status") bleReadyStatus();
+    }
+  }
+  if (bleOffAt && millis() > bleOffAt) {
+    bleOffAt = 0;
+    stopBle();
+    return;
+  }
+  // a rede conhecida voltou enquanto esperava configuração: conecta e desliga o Bluetooth
+  static unsigned long lastTry = 0;
+  if (bleManualUntil && millis() < bleManualUntil) return;
+  if (WiFi.status() == WL_CONNECTED && !bleOffAt && !serverHost.isEmpty()) {
+    onWifiConnected();
+    bleOffAt = millis() + 1000;
+  } else if (WiFi.status() != WL_CONNECTED && !wifiSsid.isEmpty() && millis() - lastTry > 30000) {
+    lastTry = millis();
+    WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+  }
+}
+
+// Wi-Fi caiu: se a rede sumiu por um tempo, reinicia (no boot, sem rede, o Bluetooth liga)
+void watchWifi() {
+  static unsigned long lostSince = 0;
+  if (bleActive) return;
+  if (WiFi.status() == WL_CONNECTED) {
+    lostSince = 0;
+    return;
+  }
+  if (!lostSince) lostSince = millis();
+  if (millis() - lostSince < WIFI_LOST_MS) return;
+  int n = WiFi.scanNetworks();
+  bool visible = false;
+  for (int i = 0; i < n; i++)
+    if (WiFi.SSID(i) == wifiSsid) visible = true;
+  WiFi.scanDelete();
+  if (!visible || millis() - lostSince > WIFI_LOST_MS * 3) {
+    Serial.println("[wifi] rede sumiu: reiniciando para ligar o Bluetooth");
+    delay(500);
+    restartKeepingClock();
+  }
+  lostSince = millis() - WIFI_LOST_MS / 2;  // a rede está lá: espera mais um pouco antes de checar de novo
+}
+
+void requestBleMode() {
+  Serial.println("[ble] pedido de configuração: reiniciando com Bluetooth");
+  prefs.begin("assistente", false);
+  prefs.putBool("force_ble", true);
+  prefs.end();
+  beep(660, 80); beep(880, 120);
+  delay(300);
+  restartKeepingClock();
 }
 
 void factoryReset() {
   Serial.println("[reset] apagando configurações");
   beep(440, 120); beep(330, 120); beep(220, 300);
-  WiFiManager wm;
-  wm.resetSettings();
   prefs.begin("assistente", false);
   prefs.clear();
   prefs.end();
+  WiFi.disconnect(true, true);  // apaga também a rede salva pelo sistema
   delay(500);
   ESP.restart();
 }
@@ -590,11 +802,8 @@ void handleButton() {
   if (!down && wasDown) {
     unsigned long held = now - downAt;
     if (held >= RESET_PRESS_MS) factoryReset();
-    else if (held >= LONG_PRESS_MS) {
-      ws.disconnect();
-      runPortal(true);
-      connectWebSocket();
-    } else if (held > 40) onShortPress();
+    else if (held >= LONG_PRESS_MS) requestBleMode();
+    else if (held > 40) onShortPress();
   }
   if (down && now - downAt >= LONG_PRESS_MS) digitalWrite(LED_PIN, (now / (now - downAt >= RESET_PRESS_MS ? 60 : 400)) % 2);
   wasDown = down;
@@ -628,7 +837,7 @@ void setup() {
   char id[20];
   snprintf(id, sizeof(id), "esp32-%02x%02x%02x", mac[3], mac[4], mac[5]);
   deviceId = id;
-  Serial.printf("\n[boot] Assistente ESP32 %s — id %s\n", FW_VERSION, id);
+  Serial.printf("\n[boot] Jorge %s — id %s\n", FW_VERSION, id);
 
 #if LED_RING_PIN >= 0
   ring.begin();
@@ -637,20 +846,30 @@ void setup() {
 #endif
   setupSpeaker();
   setupMic();
+  restoreClock();
   loadPrefs();
   loadLocalAlarms();
 
-  runPortal(serverHost.isEmpty() || deviceToken.isEmpty());
-  WiFi.setSleep(false);  // menos atraso no áudio
-  configTime(0, 0, NTP_SERVER, "time.google.com");  // relógio em UTC (os alarmes vêm em UTC)
-  Serial.printf("[wifi] conectado: %s  servidor: %s:%u\n", WiFi.localIP().toString().c_str(),
-                serverHost.c_str(), serverPort);
+  prefs.begin("assistente", false);
+  bool forceBle = prefs.getBool("force_ble", false);
+  if (forceBle) prefs.remove("force_ble");
+  prefs.end();
 
-  connectWebSocket();
+  bool configured = !serverHost.isEmpty() && !deviceToken.isEmpty();
+  if (!forceBle && configured && connectWifi(WIFI_TIMEOUT_MS)) {
+    WiFi.setSleep(false);  // menos atraso no áudio
+    onWifiConnected();
+  } else {
+    // primeira vez, sem rede conhecida por perto ou pedido pelo botão: configuração por Bluetooth
+    if (forceBle) bleManualUntil = millis() + 300000;
+    startBle();
+  }
 }
 
 void loop() {
-  ws.loop();
+  handleBle();
+  watchWifi();
+  if (wsStarted) ws.loop();
   if (reconnectPending) {
     reconnectPending = false;
     ws.disconnect();
