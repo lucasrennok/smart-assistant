@@ -25,10 +25,17 @@
 #define LED_RING_COUNT  12
 
 // ===================== Outros =====================
-#define FW_VERSION       "1.1.0"
+#define FW_VERSION       "1.2.0"
 #define SAMPLE_RATE      16000
-#define AP_PASSWORD      "assistente"   // senha da rede de configuração "Assistente-XXXX"
-#define LONG_PRESS_MS    3000           // segurar 3 s: abre o portal de configuração
+#define BLE_NAME_PREFIX  "Jorge-"       // nome no Bluetooth durante a configuração: Jorge-XXXX
+#define LONG_PRESS_MS    3000           // segurar 3 s: liga o Bluetooth para trocar o Wi-Fi
+#define WIFI_TIMEOUT_MS  20000          // tempo para conectar no Wi-Fi
+#define WIFI_LOST_MS     180000         // sem Wi-Fi por 3 min e a rede sumiu: volta ao Bluetooth
+
+// Bluetooth (BLE) de configuração — os mesmos UUIDs estão em docs/configurar.html
+#define BLE_SERVICE_UUID "6a6f7267-6500-4c0a-9e5f-000000000001"
+#define BLE_CONFIG_UUID  "6a6f7267-6500-4c0a-9e5f-000000000002"   // escrita: comandos em JSON
+#define BLE_STATUS_UUID  "6a6f7267-6500-4c0a-9e5f-000000000003"   // leitura/aviso: estado em JSON
 #define RESET_PRESS_MS   10000          // segurar 10 s: apaga Wi-Fi e configurações
 #define MAX_LOCAL_ALARMS 20             // alarmes guardados para tocar sem o servidor
 #define SERVER_GRACE_S   20             // conectado: espera o servidor mandar o alarme por até 20 s
