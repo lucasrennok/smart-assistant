@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import (agenda, assistant, calendario, cronometro, db, devices, env, gcal, home, lists, music, notes,
+from . import (agenda, assistant, auth, calendario, cronometro, db, devices, env, gcal, home, lists, music, notes,
                routines, services, telegram_bot, weather)
 from .env import DATA_DIR, SERVER_DIR, token_ok
 
@@ -97,20 +97,41 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
 
 
-def require_admin(request: Request):
+def _bearer(request: Request) -> str | None:
+    auth_header = request.headers.get("authorization", "")
+    return auth_header[7:] if auth_header.lower().startswith("bearer ") else None
+
+
+def current_user(request: Request) -> dict:
+    """Sessão do painel (usuário e senha) ou ADMIN_TOKEN do .env (para scripts)."""
     ip = client_ip(request)
     if env.is_blocked(ip):
         raise HTTPException(429, "Muitas tentativas erradas. Espere 10 minutos.")
-    auth = request.headers.get("authorization", "")
-    token = auth[7:] if auth.lower().startswith("bearer ") else request.query_params.get("token")
-    if not token_ok(token, env.ADMIN_TOKEN):
-        env.register_fail(ip)
-        log.warning("Token do painel errado vindo de %s", ip)
-        raise HTTPException(401, "Token inválido")
-    env.register_success(ip)
+    token = _bearer(request)
+    user = auth.session_user(token)
+    if user:
+        return user
+    if token and token_ok(token, env.ADMIN_TOKEN):
+        return {"id": 0, "username": "api", "must_change": False}
+    raise HTTPException(401, "Faça login")
+
+
+def require_admin(request: Request):
+    user = current_user(request)
+    if user["must_change"]:
+        raise HTTPException(403, "Troque a senha padrão antes de continuar")
 
 
 api = Depends(require_admin)
+
+
+async def sync_devices():
+    """Aplica na hora os ajustes e alarmes em todos os aparelhos conectados."""
+    for dev in list(devices.DEVICES.values()):
+        dev.wake_rec = None  # recria a palavra de ativação se ela mudou
+        await dev.push_config()
+        await dev.push_schedule()
+    return len(devices.DEVICES)
 
 
 # ======================= modelos =======================
@@ -161,9 +182,66 @@ class SayBody(BaseModel):
 
 # ======================= rotas =======================
 
-@app.post("/api/login", dependencies=[api])
-def login():
+class LoginBody(BaseModel):
+    username: str
+    password: str
+
+
+class PasswordBody(BaseModel):
+    current: str
+    new: str
+    username: str | None = None
+
+
+@app.post("/api/auth/login")
+def login(body: LoginBody, request: Request):
+    ip = client_ip(request)
+    if env.is_blocked(ip):
+        raise HTTPException(429, "Muitas tentativas erradas. Espere 10 minutos.")
+    result = auth.login(body.username, body.password)
+    if not result:
+        env.register_fail(ip)
+        log.warning("Login errado vindo de %s", ip)
+        raise HTTPException(401, "Usuário ou senha incorretos")
+    env.register_success(ip)
+    return result
+
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    return current_user(request)
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request):
+    token = _bearer(request)
+    if token:
+        auth.logout(token)
     return {"ok": True}
+
+
+@app.post("/api/auth/password")
+def change_password(body: PasswordBody, request: Request):
+    user = current_user(request)
+    if not user["id"]:
+        raise HTTPException(400, "Entre com usuário e senha para trocar a senha")
+    error = auth.change_password(user["id"], body.current, body.new, body.username)
+    if error:
+        raise HTTPException(400, error)
+    auth.end_other_sessions(user["id"], _bearer(request))
+    return {"ok": True}
+
+
+@app.get("/api/server-info", dependencies=[api])
+def server_info(request: Request):
+    """Dados para configurar um ESP32 novo pelo Bluetooth."""
+    return {"host": env.lan_ip(), "port": env.HTTP_PORT, "token": env.DEVICE_TOKEN}
+
+
+@app.get("/configurar.html")
+def setup_page():
+    """Página de configuração por Bluetooth (o mesmo arquivo pode ir para o GitHub Pages)."""
+    return FileResponse(SERVER_DIR.parent / "docs" / "configurar.html", media_type="text/html")
 
 
 @app.get("/api/status", dependencies=[api])
@@ -190,9 +268,8 @@ def get_settings():
 @app.put("/api/settings", dependencies=[api])
 async def put_settings(body: dict):
     db.update_settings(body)
-    for dev in list(devices.DEVICES.values()):
-        await dev.push_config()
-    return db.public_settings()
+    applied = await sync_devices()
+    return {**db.public_settings(), "_applied_to": applied}
 
 
 @app.post("/api/llm/test", dependencies=[api])
@@ -252,27 +329,32 @@ def list_alarms():
 
 
 @app.post("/api/alarms", dependencies=[api])
-def create_alarm(body: AlarmBody):
+async def create_alarm(body: AlarmBody):
     try:
         if body.kind == "timer":
-            return agenda.create_timer(int(body.seconds or 0), body.label, body.device_id)
-        on_date = datetime.strptime(body.date, "%Y-%m-%d").date() if body.date else None
-        return agenda.create_alarm(body.time or "", body.days, body.label, body.device_id, on_date=on_date)
+            alarm = agenda.create_timer(int(body.seconds or 0), body.label, body.device_id)
+        else:
+            on_date = datetime.strptime(body.date, "%Y-%m-%d").date() if body.date else None
+            alarm = agenda.create_alarm(body.time or "", body.days, body.label, body.device_id, on_date=on_date)
     except (ValueError, TypeError) as exc:
         raise HTTPException(400, str(exc))
+    await sync_devices()
+    return alarm
 
 
 @app.put("/api/alarms/{alarm_id}", dependencies=[api])
-def update_alarm(alarm_id: int, body: dict):
+async def update_alarm(alarm_id: int, body: dict):
     alarm = agenda.update_alarm(alarm_id, body)
     if not alarm:
         raise HTTPException(404, "Alarme não encontrado")
+    await sync_devices()
     return alarm
 
 
 @app.delete("/api/alarms/{alarm_id}", dependencies=[api])
-def delete_alarm(alarm_id: int):
+async def delete_alarm(alarm_id: int):
     agenda.delete_alarm(alarm_id)
+    await sync_devices()
     return {"ok": True}
 
 
