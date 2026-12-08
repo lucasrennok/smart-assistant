@@ -19,17 +19,20 @@
  */
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <HTTPClient.h>
 #include <HTTPUpdate.h>
 #include <Preferences.h>
 #include <WebSocketsClient.h>
 #include <NimBLEDevice.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <driver/i2s.h>
 #include <math.h>
 #include <sys/time.h>
 #include <time.h>
 
 #include "config.h"
+#include "logic.h"
 
 #if LED_RING_PIN >= 0
 #include <Adafruit_NeoPixel.h>
@@ -42,7 +45,11 @@ Adafruit_NeoPixel ring(LED_RING_COUNT, LED_RING_PIN, NEO_GRB + NEO_KHZ800);
 // ---------------- configuração salva ----------------
 Preferences prefs;
 String serverHost, deviceToken, deviceName, deviceId, wifiSsid, wifiPass;
-uint16_t serverPort = 8000;
+uint16_t serverPort = 8000;            // HTTP comum: só para baixar o certificado público da CA
+uint16_t tlsPort = DEVICE_TLS_PORT;    // conexão criptografada (wss/https)
+String caPem;                          // certificado da CA do servidor (fixado no aparelho)
+String pendingCa;                      // CA recebida pelo Bluetooth, salva junto com o Wi-Fi
+logic::ChunkAssembler caChunks;
 
 // ---------------- estado ----------------
 WebSocketsClient ws;
@@ -133,12 +140,6 @@ void setupSpeaker() {
   i2s_zero_dma_buffer(SPK_PORT);
 }
 
-// volume com curva (fica mais natural ao ouvido)
-inline int32_t applyVolume(int32_t s) {
-  float v = volume / 100.0f;
-  return (int32_t)(s * v * v);
-}
-
 void setSpeakerRate(uint32_t rate) {
   if (rate == spkRate) return;
   i2s_set_sample_rates(SPK_PORT, rate);
@@ -154,7 +155,7 @@ void playPcm(const uint8_t* data, size_t len) {
   while (i < samples) {
     size_t n = min((size_t)512, samples - i);
     for (size_t k = 0; k < n; k++) {
-      int16_t s = (int16_t)constrain(applyVolume(mono[i + k]), -32768, 32767);
+      int16_t s = logic::applyVolume(mono[i + k], volume);  // curva de volume (testada em test/)
       stereo[2 * k] = s;
       stereo[2 * k + 1] = s;
     }
@@ -196,10 +197,7 @@ void streamMic() {
   i2s_read(MIC_PORT, raw, sizeof(raw), &bytesRead, pdMS_TO_TICKS(20));
   size_t n = bytesRead / 4;
   for (size_t i = 0; i < n; i++) {
-    float s = (float)(raw[i] >> 14);          // amostra de 24 bits alinhada à esquerda
-    dcOffset = dcOffset * 0.995f + s * 0.005f; // remove o "nível DC"
-    float v = (s - dcOffset) * micGain / 2.0f;  // ganho 16 (padrão) ≈ 8x
-    out[outCount++] = (int16_t)constrain((int32_t)v, -32768, 32767);
+    out[outCount++] = logic::micSample(raw[i], dcOffset, micGain);  // 24 → 16 bits, sem DC, com ganho
     if (outCount == 2048) {
       ws.sendBIN((uint8_t*)out, outCount * 2);
       outCount = 0;
@@ -314,24 +312,23 @@ void markAlarmFired(int id) {
   if (changed) saveLocalAlarms();
 }
 
-bool clockValid() { return time(nullptr) > 1700000000; }
+bool clockValid() { return logic::clockValid((uint32_t)time(nullptr)); }
 
 // o relógio sobrevive a reinícios por software (memória RTC), para o despertador funcionar
 // mesmo quando o ESP32 reinicia sem internet para ligar o Bluetooth
 RTC_NOINIT_ATTR uint32_t savedEpoch;
 RTC_NOINIT_ATTR uint32_t savedMagic;
-#define CLOCK_MAGIC 0xC10C4B1Eu
 
 void restartKeepingClock() {
   if (clockValid()) {
     savedEpoch = (uint32_t)time(nullptr) + 2;
-    savedMagic = CLOCK_MAGIC;
+    savedMagic = logic::CLOCK_MAGIC;
   }
   ESP.restart();
 }
 
 void restoreClock() {
-  if (savedMagic == CLOCK_MAGIC && savedEpoch > 1700000000u && !clockValid()) {
+  if (logic::canRestoreClock(savedMagic, savedEpoch, (uint32_t)time(nullptr))) {
     struct timeval tv = {(time_t)savedEpoch, 0};
     settimeofday(&tv, nullptr);
     Serial.println("[relógio] recuperado depois do reinício");
@@ -356,13 +353,13 @@ void checkLocalAlarms() {
   uint32_t now = time(nullptr);
   for (int i = 0; i < localAlarmCount; i++) {
     LocalAlarm& a = localAlarms[i];
-    if (a.fired || now < a.at) continue;
-    if (now > a.at + 600) {  // passou há mais de 10 min (ex.: estava desligado): não toca atrasado
+    logic::AlarmAction action = logic::localAlarmAction(now, a.at, a.fired, wsConnected, SERVER_GRACE_S);
+    if (action == logic::AlarmAction::Skip || action == logic::AlarmAction::Wait) continue;
+    if (action == logic::AlarmAction::Expire) {  // passou há muito tempo (estava desligado): não toca atrasado
       a.fired = true;
       saveLocalAlarms();
       continue;
     }
-    if (wsConnected && now < a.at + SERVER_GRACE_S) continue;  // dá tempo do servidor mandar
     Serial.printf("[alarmes] tocando o alarme %d sem o servidor\n", a.id);
     a.fired = true;
     saveLocalAlarms();
@@ -374,7 +371,7 @@ void checkLocalAlarms() {
 void handleAlarmList(JsonDocument& doc) {
   // acerta o relógio pelo servidor se o NTP ainda não respondeu
   uint32_t serverNow = doc["now"] | 0u;
-  if (!clockValid() && serverNow > 1700000000) {
+  if (!clockValid() && logic::clockValid(serverNow)) {
     struct timeval tv = {(time_t)serverNow, 0};
     settimeofday(&tv, nullptr);
     Serial.println("[relógio] acertado pelo servidor");
@@ -404,7 +401,8 @@ void runOta(const String& url) {
   Serial.printf("[ota] baixando %s\n", url.c_str());
   playing = false;
   i2s_zero_dma_buffer(SPK_PORT);
-  WiFiClient client;
+  WiFiClientSecure client;
+  client.setCACert(caPem.c_str());  // só aceita firmware vindo do servidor certificado pela CA fixada
   httpUpdate.setLedPin(LED_PIN, HIGH);
   httpUpdate.rebootOnUpdate(true);
   t_httpUpdate_return ret = httpUpdate.update(client, url);
@@ -423,7 +421,7 @@ void runOta(const String& url) {
 //                              WEBSOCKET
 // ======================================================================
 
-void connectWebSocket();
+bool connectWebSocket();
 
 void sendJson(const JsonDocument& doc) {
   String s;
@@ -485,7 +483,7 @@ void handleText(uint8_t* payload, size_t length) {
     handleAlarmList(doc);
   } else if (type == "set_token") {
     String token = doc["token"] | "";
-    if (token.length() > 0) {
+    if (logic::validToken(token.c_str())) {
       prefs.begin("assistente", false);
       prefs.putString("token", token);
       prefs.end();
@@ -495,7 +493,7 @@ void handleText(uint8_t* payload, size_t length) {
     }
   } else if (type == "ota") {
     String url = doc["url"] | "";
-    if (url.length() > 0) runOta(url);
+    if (url.startsWith("https://")) runOta(url);
   } else if (type == "alarm_stop") {
     stopRinging(false);
   } else if (type == "beep") {
@@ -532,12 +530,40 @@ void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
   }
 }
 
-void connectWebSocket() {
+// Primeiro contato sem CA (configurado sem o painel): baixa o certificado PÚBLICO da CA pela porta
+// comum e passa a confiar só nele (o token não é enviado aqui). Quem configura pelo painel
+// recebe a CA pelo Bluetooth e nem passa por isso.
+bool fetchCaFirstContact() {
+  HTTPClient http;
+  String url = String("http://") + serverHost + ":" + serverPort + "/device-ca.pem";
+  if (!http.begin(url)) return false;
+  int code = http.GET();
+  String body = code == 200 ? http.getString() : "";
+  http.end();
+  if (!logic::looksLikePemCert(body.c_str())) {
+    Serial.printf("[tls] não consegui baixar a CA (%d)\n", code);
+    return false;
+  }
+  caPem = body;
+  prefs.begin("assistente", false);
+  prefs.putString("ca", caPem);
+  prefs.end();
+  Serial.println("[tls] CA do servidor salva (primeiro contato)");
+  return true;
+}
+
+bool connectWebSocket() {
+  if (caPem.isEmpty() && !fetchCaFirstContact()) {
+    reconnectPending = true;  // tenta de novo no loop
+    return false;
+  }
   String path = String("/ws/device?token=") + deviceToken + "&id=" + deviceId + "&fw=" + FW_VERSION;
-  ws.begin(serverHost.c_str(), serverPort, path.c_str());
+  // wss:// com a CA fixada: o ESP32 confere o certificado e o IP do servidor antes de mandar qualquer coisa
+  ws.beginSslWithCA(serverHost.c_str(), tlsPort, path.c_str(), caPem.c_str());
   ws.onEvent(onWsEvent);
   ws.setReconnectInterval(3000);
   ws.enableHeartbeat(15000, 4000, 2);
+  return true;
 }
 
 // ======================================================================
@@ -552,6 +578,8 @@ void loadPrefs() {
   deviceName = prefs.getString("name", "");
   wifiSsid = prefs.getString("ssid", "");
   wifiPass = prefs.getString("wpass", "");
+  tlsPort = prefs.getUShort("tport", DEVICE_TLS_PORT);
+  caPem = prefs.getString("ca", "");
   prefs.end();
 }
 
@@ -573,10 +601,7 @@ void onWifiConnected() {
   configTime(0, 0, NTP_SERVER, "time.google.com");  // relógio em UTC (os alarmes vêm em UTC)
   Serial.printf("[wifi] conectado em %s: %s  servidor: %s:%u\n", WiFi.SSID().c_str(),
                 WiFi.localIP().toString().c_str(), serverHost.c_str(), serverPort);
-  if (!serverHost.isEmpty() && !deviceToken.isEmpty() && !wsStarted) {
-    connectWebSocket();
-    wsStarted = true;
-  }
+  if (!serverHost.isEmpty() && !deviceToken.isEmpty() && !wsStarted) wsStarted = connectWebSocket();
 }
 
 // ---------------- Bluetooth (BLE) ----------------
@@ -604,6 +629,7 @@ void bleReadyStatus() {
   doc["fw"] = FW_VERSION;
   doc["ssid"] = wifiSsid;
   doc["host"] = serverHost;
+  doc["tls"] = !caPem.isEmpty();
   bleSetStatus(doc);
 }
 
@@ -660,20 +686,59 @@ void bleScanNetworks() {
   bleSetStatus(out);
 }
 
+void bleFail(const char* err) {
+  JsonDocument result;
+  result["st"] = "fail";
+  result["err"] = err;
+  bleSetStatus(result);
+}
+
+// certificado da CA em partes: {"cmd":"ca","i":0,"n":3,"d":"..."}
+void bleReceiveCa(JsonDocument& doc) {
+  JsonDocument ack;
+  bool complete = caChunks.add(doc["i"] | -1, doc["n"] | 0, std::string((const char*)(doc["d"] | "")));
+  if (!complete) {
+    ack["st"] = "ca_part";
+    ack["i"] = doc["i"] | -1;
+  } else {
+    std::string pem = caChunks.result();
+    caChunks.reset();
+    if (logic::looksLikePemCert(pem)) {
+      pendingCa = String(pem.c_str());
+      ack["st"] = "ca_ok";
+    } else {
+      ack["st"] = "ca_fail";
+    }
+  }
+  bleSetStatus(ack);
+}
+
 void bleApplyWifi(JsonDocument& doc) {
   String ssid = doc["ssid"] | "";
-  if (ssid.isEmpty()) return;
-  wifiSsid = ssid;
-  wifiPass = doc["pass"] | "";
+  String pass = doc["pass"] | "";
   String host = doc["host"] | "";
   String token = doc["token"] | "";
+  long port = doc["port"] | 8000;
+  long tport = doc["tls_port"] | DEVICE_TLS_PORT;
+  // tudo que chega pelo Bluetooth é conferido antes de ser salvo (regras testadas em test/)
+  if (!logic::validSsid(ssid.c_str())) return bleFail("nome da rede inválido");
+  if (!logic::validWifiPassword(pass.c_str())) return bleFail("senha do Wi-Fi inválida (8 a 63 caracteres)");
+  if (!logic::validHost(host.c_str())) return bleFail("IP do servidor inválido");
+  if (!logic::validToken(token.c_str())) return bleFail("DEVICE_TOKEN inválido");
+  if (!logic::validPort(port) || !logic::validPort(tport)) return bleFail("porta inválida");
+
+  bool serverChanged = host != serverHost;
   prefs.begin("assistente", false);
-  prefs.putString("ssid", wifiSsid);
-  prefs.putString("wpass", wifiPass);
-  if (!host.isEmpty()) prefs.putString("host", host);
-  if (!token.isEmpty()) prefs.putString("token", token);
-  prefs.putUShort("port", (uint16_t)(doc["port"] | 8000));
+  prefs.putString("ssid", ssid);
+  prefs.putString("wpass", pass);
+  prefs.putString("host", host);
+  prefs.putString("token", token);
+  prefs.putUShort("port", (uint16_t)port);
+  prefs.putUShort("tport", (uint16_t)tport);
+  if (!pendingCa.isEmpty()) prefs.putString("ca", pendingCa);  // CA vinda do painel (sem confiar no 1º contato)
+  else if (serverChanged) prefs.remove("ca");                    // outro servidor: a CA antiga não vale
   prefs.end();
+  pendingCa = "";
   loadPrefs();
 
   JsonDocument st;
@@ -708,6 +773,7 @@ void handleBle() {
       String cmd = doc["cmd"] | "";
       if (cmd == "scan") bleScanNetworks();
       else if (cmd == "wifi") bleApplyWifi(doc);
+      else if (cmd == "ca") bleReceiveCa(doc);
       else if (cmd == "status") bleReadyStatus();
     }
   }
@@ -730,25 +796,26 @@ void handleBle() {
 
 // Wi-Fi caiu: se a rede sumiu por um tempo, reinicia (no boot, sem rede, o Bluetooth liga)
 void watchWifi() {
-  static unsigned long lostSince = 0;
+  static unsigned long lostSince = 0, nextCheck = 0;
   if (bleActive) return;
   if (WiFi.status() == WL_CONNECTED) {
     lostSince = 0;
     return;
   }
-  if (!lostSince) lostSince = millis();
-  if (millis() - lostSince < WIFI_LOST_MS) return;
+  if (!lostSince) lostSince = nextCheck = millis();
+  unsigned long lost = millis() - lostSince;
+  if (lost < WIFI_LOST_MS || millis() < nextCheck) return;
+  nextCheck = millis() + 60000;  // procura a rede no máximo uma vez por minuto
   int n = WiFi.scanNetworks();
   bool visible = false;
   for (int i = 0; i < n; i++)
     if (WiFi.SSID(i) == wifiSsid) visible = true;
   WiFi.scanDelete();
-  if (!visible || millis() - lostSince > WIFI_LOST_MS * 3) {
+  if (logic::shouldRestartForBle(lost, visible, WIFI_LOST_MS)) {
     Serial.println("[wifi] rede sumiu: reiniciando para ligar o Bluetooth");
     delay(500);
     restartKeepingClock();
   }
-  lostSince = millis() - WIFI_LOST_MS / 2;  // a rede está lá: espera mais um pouco antes de checar de novo
 }
 
 void requestBleMode() {
@@ -800,10 +867,12 @@ void handleButton() {
 
   if (down && !wasDown) downAt = now;
   if (!down && wasDown) {
-    unsigned long held = now - downAt;
-    if (held >= RESET_PRESS_MS) factoryReset();
-    else if (held >= LONG_PRESS_MS) requestBleMode();
-    else if (held > 40) onShortPress();
+    switch (logic::buttonAction(now - downAt, LONG_PRESS_MS, RESET_PRESS_MS)) {
+      case logic::ButtonAction::FactoryReset: factoryReset(); break;
+      case logic::ButtonAction::Bluetooth: requestBleMode(); break;
+      case logic::ButtonAction::Short: onShortPress(); break;
+      default: break;
+    }
   }
   if (down && now - downAt >= LONG_PRESS_MS) digitalWrite(LED_PIN, (now / (now - downAt >= RESET_PRESS_MS ? 60 : 400)) % 2);
   wasDown = down;
@@ -870,10 +939,12 @@ void loop() {
   handleBle();
   watchWifi();
   if (wsStarted) ws.loop();
-  if (reconnectPending) {
+  static unsigned long lastReconnect = 0;
+  if (reconnectPending && WiFi.status() == WL_CONNECTED && millis() - lastReconnect > 5000) {
+    lastReconnect = millis();
     reconnectPending = false;
-    ws.disconnect();
-    connectWebSocket();
+    if (wsStarted) ws.disconnect();
+    wsStarted = connectWebSocket();
   }
   handleButton();
   updateLed();

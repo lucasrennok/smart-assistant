@@ -25,7 +25,7 @@
 #define LED_RING_COUNT  12
 
 // ===================== Outros =====================
-#define FW_VERSION       "1.2.0"
+#define FW_VERSION       "1.3.0"
 #define SAMPLE_RATE      16000
 #define BLE_NAME_PREFIX  "Jorge-"       // nome no Bluetooth durante a configuração: Jorge-XXXX
 #define LONG_PRESS_MS    3000           // segurar 3 s: liga o Bluetooth para trocar o Wi-Fi
@@ -40,3 +40,4 @@
 #define MAX_LOCAL_ALARMS 20             // alarmes guardados para tocar sem o servidor
 #define SERVER_GRACE_S   20             // conectado: espera o servidor mandar o alarme por até 20 s
 #define NTP_SERVER       "pool.ntp.org"
+#define DEVICE_TLS_PORT  8444           // porta criptografada do servidor (wss/https)
