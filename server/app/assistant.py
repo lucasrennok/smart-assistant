@@ -72,7 +72,7 @@ def system_prompt() -> str:
     now = db.now()
     dia = agenda.DIAS[now.weekday()]
     return (
-        f"Você é {s['assistant_name']}, uma assistente de voz que fala português do Brasil, "
+        f"Você é {s['assistant_name']}, assistente de voz que fala português do Brasil, "
         "funcionando num alto-falante inteligente feito com ESP32. "
         "Sua resposta será convertida em fala: responda em 1 a 3 frases curtas, naturais, "
         "sem markdown, sem listas, sem emojis, sem links e sem abreviações estranhas. "
@@ -306,6 +306,30 @@ async def run_routine(routine: dict, device_id: str | None, source: str) -> tupl
     return spoken or f"Rotina {routine['name']} pronta.", {}
 
 
+# ---------------- reset de fábrica por voz ----------------
+# "resetar resetar resetar" → "Realmente deseja resetar os padrões?" → "sim" (em até 60 s)
+RESET_RE = re.compile(r"^(?:(?:reset\w*|rezet\w*|resset\w*|recet\w*)[\s,.!]*){3,}$")
+YES_RE = re.compile(r"^(?:sim|isso|confirmo|confirma|pode|quero|claro|com certeza|positivo)\b")
+_pending_reset: dict[str, float] = {}
+
+
+async def _reset_flow(text: str, key: str) -> str | None:
+    """Trata o reset por voz. Retorna a resposta, ou None se a frase não é sobre isso."""
+    from . import factory
+    norm = intents.strip_accents(intents.clean(text))
+    asked = _pending_reset.pop(key, None)
+    if asked and time.time() - asked < 60:
+        if YES_RE.match(norm):
+            await factory.factory_reset()
+            return ("Pronto, voltei aos padrões de fábrica. O login do painel agora é admin com a senha alexaclone, "
+                    "e você vai precisar trocar a senha no primeiro acesso.")
+        return "Ok, não resetei nada."
+    if RESET_RE.match(norm):
+        _pending_reset[key] = time.time()
+        return "Realmente deseja resetar os padrões?"
+    return None
+
+
 async def handle_text(text: str, device_id: str | None = None, source: str = "web") -> tuple[str, dict]:
     """Processa um pedido, executa as ações (volume, música...) e retorna (resposta falada, ações)."""
     from . import devices  # import tardio: devices também importa este módulo
@@ -313,6 +337,10 @@ async def handle_text(text: str, device_id: str | None = None, source: str = "we
     text = (text or "").strip()
     if not text:
         return "", {}
+    reset_reply = await _reset_flow(text, device_id or source)
+    if reset_reply is not None:
+        db.add_history(source, device_id, text, reset_reply)
+        return reset_reply, {}
     routine = routines.match(text)
     if routine:
         reply, actions = await run_routine(routine, device_id, source)
