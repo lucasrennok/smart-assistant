@@ -34,9 +34,18 @@ Documentação:
 | **Afazeres e compras** | "anota estudar pra prova", "adiciona leite, ovos e pão na lista de compras", "acabou o café", "já comprei leite" |
 | **Listas** | "cria uma lista chamada viagem", "adiciona protetor solar na lista de viagem", "o que tem na lista de viagem?" |
 | **Música** | "toca Racionais", "toca minhas músicas", "toca a rádio X", "pausa", "continua", "próxima", "para a música" |
+| **Timer de sono** | "desliga a música em 30 minutos", "toca música calma por 20 minutos" |
+| **Casa inteligente** | "liga a luz do quarto", "apaga as luzes", "abre o portão" (Tasmota, HTTP, Home Assistant, MQTT) |
+| **Rotinas** | "boa noite" → apaga as luzes, confere o alarme e toca música por 30 min (ou num horário fixo) |
+| **Notas** | "lembra que a vaga do carro é a 32" → "onde está a vaga do carro?" |
+| **Anúncios** | "avisa todo mundo que o jantar está pronto" (fala em todos os alto-falantes) |
+| **Conversa contínua** | quando ela pergunta algo ("quer que eu marque?"), já volta a ouvir sem a palavra de ativação |
+| **Telegram** | mande texto ou áudio para o bot de qualquer lugar; receba alarmes e lembretes no celular |
 | **Volume e controle** | "volume cinquenta", "aumenta o volume", "para" |
 
-Hora, alarmes, timers, cronômetro, listas e agenda local **funcionam sem IA**. Sem IA configurada, "pesquisa sobre…" responde com o resumo do primeiro resultado da busca.
+Hora, alarmes, timers, cronômetro, listas, notas, casa e agenda local **funcionam sem IA**. Sem IA configurada, "pesquisa sobre…" responde com o resumo do primeiro resultado da busca.
+
+**Confiabilidade:** o despertador toca **mesmo com o PC desligado**. O servidor manda os próximos alarmes ao ESP32, que os guarda na memória, acerta o relógio pela internet e toca sozinho se perder o servidor. Sem internet, a voz troca para o **Piper** (offline).
 
 ## Peças
 
@@ -95,6 +104,13 @@ A **palavra de ativação** sempre usa o Vosk local. Use uma palavra do vocabul�
 
 Vozes neurais do Microsoft Edge (`edge-tts`): naturais em pt-BR, mas **precisam de internet**.
 
+**Voz offline (opcional):** instale o Piper e baixe a voz em português. Com o motor em "Automático" (padrão), ele só é usado quando o Edge falha:
+
+```bash
+pip install piper-tts
+python scripts/baixar_voz_piper.py
+```
+
 ### Previsão do tempo
 
 Usa o [Open-Meteo](https://open-meteo.com) (grátis, sem chave). Defina a **cidade padrão** em Ajustes → Clima.
@@ -120,6 +136,48 @@ Em **Ajustes → Rotina**:
 - **Resumo diário** num horário fixo (opcional).
 - **Aviso antes de compromissos**: padrão de 10 minutos (ou o lembrete do próprio evento no Google Agenda).
 
+### Casa inteligente (Ajustes → Casa inteligente)
+
+Cadastre cada aparelho com nome, tipo e os campos de ligar/desligar:
+
+| Tipo | Ligar / abrir | Desligar / fechar |
+|---|---|---|
+| **tasmota** (tomadas/lâmpadas Wi-Fi com firmware Tasmota) | IP, ex.: `192.168.0.50` | (vazio) |
+| **http** (qualquer coisa com URL, ex.: o portão inteligente) | `http://IP/abrir` ou `POST http://IP/abrir` | `http://IP/fechar` |
+| **homeassistant** | entity_id, ex.: `light.sala` | (vazio) |
+| **mqtt** | `topico=payload`, ex.: `casa/luz/set=ON` | `casa/luz/set=OFF` |
+
+Para Home Assistant, preencha URL e um *token de acesso de longa duração* (Perfil → Segurança no Home Assistant). Para MQTT, o endereço do broker.
+
+O nome é o que você fala: "liga a **luz do quarto**", "apaga as **luzes**" (todas com "luz" no nome), "abre o **portão**". Os aparelhos também aparecem como botões em **Aparelhos → Casa**.
+
+### Rotinas (Ajustes → Rotinas)
+
+Uma rotina tem um nome (que é a frase que a dispara) e uma lista de comandos, um por linha, executados como se você falasse cada um. Opcionalmente, um horário e dias da semana para rodar sozinha. Exemplo:
+
+```
+Nome: boa noite
+Comandos:
+  apaga as luzes
+  quais alarmes eu tenho
+  toca música calma por 30 minutos
+```
+
+Se houver música, ela começa depois de falar as outras respostas.
+
+### Modo noite (Ajustes → Modo noite)
+
+Entre os horários escolhidos, o volume fica limitado e o LED apagado. O despertador tem volume próprio, para tocar alto mesmo no modo noite.
+
+### Telegram (Ajustes → Telegram)
+
+1. No Telegram, fale com o **@BotFather**, mande `/newbot` e copie o token.
+2. Cole o token no painel e salve.
+3. Mande qualquer mensagem para o seu bot: ele responde com o seu **chat ID**.
+4. Coloque o ID em *Chats autorizados* e salve.
+
+Agora você pode mandar texto ou áudio para o bot de qualquer lugar ("adiciona pão na lista de compras", "liga a luz da sala", "anuncia que estou chegando"). Alarmes, timers, lembretes da agenda e rotinas também chegam no Telegram. Só os chats autorizados são atendidos.
+
 ### Música
 
 "Toca [algo]" procura nesta ordem:
@@ -131,6 +189,13 @@ Em **Ajustes → Rotina**:
 O `ffmpeg` já vem pelo pacote `imageio-ffmpeg`. A música vai para o ESP32 em 24 kHz mono: num alto-falante pequeno fica bom para ouvir de fundo.
 
 Durante a música o microfone fica desligado (para não se ouvir). Aperte o botão para parar e já falar um comando. Pelo painel (Aparelhos) também dá para tocar, pausar, pular e parar.
+
+### Deixar o servidor sempre ligado
+
+- **Windows:** depois de rodar o `iniciar.bat` uma vez, rode `server/scripts/iniciar_com_windows.bat`. O servidor passa a iniciar sozinho no login, sem janela, com logs em `server/data/servidor.log`. Para desfazer: `remover_inicio_windows.bat`.
+- **Raspberry Pi / notebook com Linux (24h):** use `server/scripts/smart-assistant.service` (instruções dentro do arquivo).
+
+Mesmo assim, se o PC desligar, o ESP32 toca os alarmes já agendados sozinho.
 
 ## 2. Firmware (ESP32)
 
@@ -146,6 +211,14 @@ Durante a música o microfone fica desligado (para não se ouvir). Aperte o bot�
 2. Conecte o celular nela: abre uma página (se não abrir, acesse `192.168.4.1`).
 3. **Configure WiFi**: escolha sua rede, digite a senha e preencha **IP do servidor**, porta `8000` e o **DEVICE_TOKEN**.
 4. Ele toca dois bipes e aparece em **Aparelhos** no painel.
+
+### Atualizar pelo Wi-Fi (OTA)
+
+Depois da primeira gravação pelo USB, as próximas podem ser pelo painel: no PlatformIO clique em **Build**, envie `firmware/.pio/build/esp32dev/firmware.bin` em **Aparelhos → Atualizar firmware pelo Wi-Fi** e clique em **Atualizar firmware** no aparelho. Ele baixa, confere o MD5 e reinicia.
+
+### Anel de LEDs (opcional)
+
+Um anel WS2812/NeoPixel de 12 LEDs dá o visual de Alexa: ciano ouvindo, azul girando pensando, pulsando falando, roxo na música, laranja no alarme, vermelho sem conexão. Ligue o DIN no **GPIO 13** e mude `LED_RING_PIN` para `13` em `include/config.h`.
 
 ### Botão (BOOT da placa ou externo no GPIO 4)
 
@@ -164,6 +237,7 @@ Durante a música o microfone fica desligado (para não se ouvir). Aperte o bot�
 | piscando rápido | pensando |
 | piscando devagar | falando |
 | piscando bem devagar | tocando música |
+| apagado | esperando (ou modo noite) |
 
 ## 3. Usando
 
@@ -195,9 +269,14 @@ e abra `https://IP-DO-PC:8443` (o aviso de certificado é esperado: **Avançado 
 ## Segurança
 
 - Painel e ESP32 usam tokens diferentes (`ADMIN_TOKEN` e `DEVICE_TOKEN` em `server/.env`, fora do git).
+- Depois de **5 tokens errados**, o IP fica bloqueado por 10 minutos (painel, ESP32 e download de firmware).
+- Dá para **trocar os tokens** em Ajustes → Segurança. O novo DEVICE_TOKEN é entregue automaticamente aos ESP32 conectados e aos que conectarem com o antigo até o servidor reiniciar.
+- O firmware pelo Wi-Fi só é entregue com o DEVICE_TOKEN e o ESP32 confere o MD5 antes de gravar.
+- O Telegram só atende os chats autorizados.
 - Feito para **rede local**. Não exponha a porta 8000 na internet sem proxy com HTTPS e autenticação.
 - Chaves de API e a chave do Google ficam no banco local e não voltam para o painel.
 - No modo palavra de ativação, o áudio vai continuamente do ESP32 para o seu PC (não sai da rede, exceto o trecho do pedido se você usar o Whisper por API).
+- A conexão ESP32 ⇄ servidor ainda é sem criptografia (ws://), protegida pela senha do Wi-Fi e pelos tokens. Criptografar (wss://) está nas ideias para depois.
 
 ## Estrutura
 
@@ -222,16 +301,20 @@ smart-assistant/
 │   │   ├── cronometro.py      cronômetro
 │   │   ├── weather.py         previsão do tempo (Open-Meteo)
 │   │   ├── music.py           pasta, rádios, YouTube e ffmpeg
+│   │   ├── home.py            casa inteligente (Tasmota, HTTP, Home Assistant, MQTT)
+│   │   ├── routines.py        rotinas por frase e por horário
+│   │   ├── notes.py           notas rápidas
+│   │   ├── telegram_bot.py    bot do Telegram e notificações
 │   │   ├── services.py        IA, pesquisa, Vosk/Whisper, Edge TTS
 │   │   └── db.py              SQLite e ajustes
 │   ├── web/                   painel (PWA): HTML/CSS/JS puro
-│   └── scripts/               modelo Vosk e certificado HTTPS
+│   └── scripts/               modelo Vosk, voz Piper, certificado HTTPS, início automático
 └── docs/                      montagem, esquema, pinos e arquitetura
 ```
 
 ## Ideias para depois
 
-- ESP32-S3 com palavra de ativação no próprio chip (ESP-SR).
-- Controlar lâmpadas e tomadas (MQTT / Home Assistant) como novas ferramentas da IA.
-- Spotify Connect ou Google Tasks.
+- ESP32-S3 com palavra de ativação no próprio chip (ESP-SR) e cancelamento de eco (falar "computador" com música tocando).
+- Conexão criptografada ESP32 ⇄ servidor (wss:// com certificado fixado no aparelho).
+- Spotify ou Google Tasks.
 - App Flutter nativo usando a mesma API do painel.
