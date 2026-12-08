@@ -5,7 +5,7 @@ import re
 import time
 from datetime import datetime, timedelta
 
-from . import agenda, calendario, db, intents, lists, services, weather
+from . import agenda, calendario, db, home, intents, lists, notes, routines, services, weather
 
 log = logging.getLogger("assistente")
 
@@ -55,6 +55,15 @@ TOOLS = [
     _fn("music_control", "Controla a música: stop, pause, resume ou next.",
         {"cmd": {"type": "string", "enum": ["stop", "pause", "resume", "next"]}}, ["cmd"]),
     _fn("set_volume", "Muda o volume do alto-falante (0 a 100).", {"level": {"type": "integer"}}, ["level"]),
+    _fn("music_sleep", "Desliga a música depois de N minutos (timer de sono).",
+        {"minutes": {"type": "integer"}}, ["minutes"]),
+    _fn("home_control", "Liga/desliga, abre/fecha aparelhos da casa (luzes, tomadas, portão). "
+        "device: nome ou parte do nome (ex.: 'luz do quarto', 'luzes', 'portão'). on=true liga/abre.",
+        {"device": {"type": "string"}, "on": {"type": "boolean"}}, ["device", "on"]),
+    _fn("remember", "Guarda uma informação que o usuário pediu para lembrar.",
+        {"text": {"type": "string"}}, ["text"]),
+    _fn("forget", "Apaga uma informação guardada.", {"text": {"type": "string"}}, ["text"]),
+    _fn("announce", "Fala um aviso em todos os alto-falantes da casa.", {"text": {"type": "string"}}, ["text"]),
 ]
 
 
@@ -72,6 +81,9 @@ def system_prompt() -> str:
         "Calcule datas relativas (amanhã, sexta que vem) a partir disso. "
         "Use as ferramentas para alarmes, timers, agenda, listas, clima, música e volume. "
         f"A cidade padrão do usuário é {s['weather_city']}. "
+        + (f"Aparelhos da casa que você controla com home_control: {', '.join(d['name'] for d in home.devices())}. "
+           if home.devices() else "")
+        + notes.for_prompt()
         + ("Use web_search sempre que a pergunta depender de informação atual ou que você não saiba com certeza. "
            if s["web_search"] else "Você não tem acesso à internet. ")
         + (s.get("personality") or "")
@@ -145,6 +157,21 @@ async def run_tool(name: str, args: dict, ctx: dict) -> object:
             return {"ok": True, "obs": "a música vai começar depois da sua resposta; responda só algo curto"}
         if name == "music_control":
             ctx.setdefault("actions", {})["music"] = {"cmd": args.get("cmd", "stop")}
+            return {"ok": True}
+        if name == "music_sleep":
+            ctx.setdefault("actions", {})["music"] = {"cmd": "sleep", "seconds": int(args["minutes"]) * 60}
+            return {"ok": True}
+        if name == "home_control":
+            said = await home.control(args["device"], bool(args.get("on", True)))
+            return {"resultado": said or "aparelho não encontrado",
+                    "aparelhos": [d["name"] for d in home.devices()]}
+        if name == "remember":
+            notes.add(args["text"])
+            return {"ok": True}
+        if name == "forget":
+            return {"ok": bool(notes.forget(args["text"]))}
+        if name == "announce":
+            ctx.setdefault("actions", {})["announce"] = args["text"]
             return {"ok": True}
         if name == "set_volume":
             ctx.setdefault("actions", {})["volume"] = max(0, min(100, int(args["level"])))
@@ -234,6 +261,51 @@ async def search_without_llm(text: str) -> str | None:
     return "Não encontrei nada sobre isso."
 
 
+async def _answer(text: str, device_id: str | None, source: str) -> tuple[str, dict]:
+    """Resposta + ações para uma frase (sem executar as ações)."""
+    ctx = {"device_id": device_id, "source": source, "actions": {}}
+    result = await intents.parse(text, device_id)
+    if result is not None:
+        reply, actions = result.reply, result.actions
+        if actions.pop("briefing", False):
+            reply = await day_briefing(greet=True)
+        return reply, actions
+    if services.llm_configured():
+        try:
+            return await ask_llm(text, ctx), ctx["actions"]
+        except Exception as exc:
+            log.error("Erro na IA: %s", exc)
+            return "Tive um problema para falar com a inteligência artificial. Confira a chave e o modelo no painel.", {}
+    # sem IA: tenta as notas guardadas e depois a pesquisa
+    if re.search(r"\?$|^(onde|qual|quais|quando|quem|como|que)\b", intents.strip_accents(text.lower())):
+        found = notes.search(text, minimum=2)
+        if found:
+            return f"Você me disse que {found[0]['text']}.", {}
+    reply = await search_without_llm(text)
+    return reply or "Ainda não tenho uma IA configurada para responder isso. Configure uma no painel.", {}
+
+
+async def run_routine(routine: dict, device_id: str | None, source: str) -> tuple[str, dict]:
+    """Executa os comandos da rotina em ordem. A música (se houver) começa no fim, depois das falas."""
+    from . import devices
+
+    replies, music = [], None
+    for phrase in routine["phrases"]:
+        reply, actions = await _answer(phrase, device_id, source)
+        cmd = actions.get("music") or {}
+        if cmd.get("cmd") == "play":
+            music = actions.pop("music")
+        override = await devices.apply_actions(actions, device_id)
+        reply = override if override is not None else reply
+        if reply:
+            replies.append(reply)
+    spoken = " ".join(replies)
+    if music:
+        music["intro"] = spoken
+        return "", {"music": music}
+    return spoken or f"Rotina {routine['name']} pronta.", {}
+
+
 async def handle_text(text: str, device_id: str | None = None, source: str = "web") -> tuple[str, dict]:
     """Processa um pedido, executa as ações (volume, música...) e retorna (resposta falada, ações)."""
     from . import devices  # import tardio: devices também importa este módulo
@@ -241,23 +313,11 @@ async def handle_text(text: str, device_id: str | None = None, source: str = "we
     text = (text or "").strip()
     if not text:
         return "", {}
-    ctx = {"device_id": device_id, "source": source, "actions": {}}
-    result = await intents.parse(text, device_id)
-    if result is not None:
-        reply, actions = result.reply, result.actions
-        if actions.pop("briefing", False):
-            reply = await day_briefing(greet=True)
-    elif services.llm_configured():
-        try:
-            reply = await ask_llm(text, ctx)
-        except Exception as exc:
-            log.error("Erro na IA: %s", exc)
-            reply = "Tive um problema para falar com a inteligência artificial. Confira a chave e o modelo no painel."
-        actions = ctx["actions"]
+    routine = routines.match(text)
+    if routine:
+        reply, actions = await run_routine(routine, device_id, source)
     else:
-        reply = await search_without_llm(text) or (
-            "Ainda não tenho uma IA configurada para responder isso. Configure uma no painel.")
-        actions = {}
+        reply, actions = await _answer(text, device_id, source)
     override = await devices.apply_actions(actions, device_id)
     if override is not None:
         reply = override
