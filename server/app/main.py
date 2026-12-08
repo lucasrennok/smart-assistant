@@ -8,12 +8,17 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+import hashlib
+
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agenda, assistant, calendario, cronometro, db, devices, gcal, lists, music, services, weather
-from .env import ADMIN_TOKEN, DEVICE_TOKEN, SERVER_DIR, token_ok
+from . import (agenda, assistant, calendario, cronometro, db, devices, env, gcal, home, lists, music, notes,
+               routines, services, telegram_bot, weather)
+from .env import DATA_DIR, SERVER_DIR, token_ok
+
+FIRMWARE = DATA_DIR / "firmware.bin"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
 log = logging.getLogger("assistente")
@@ -35,6 +40,7 @@ async def scheduler_loop():
                     text = f"Lembrete: {ev['title']} às {hora}."
                     devices.RINGING[f"r:{ev['id']}"] = {"label": text, "kind": "reminder", "since": time.time()}
                     await devices.announce(text)
+                    devices.telegram_notify(f"📅 {text}")
             except Exception as exc:
                 if int(moment.timestamp()) % 300 == 0:
                     log.warning("Lembretes da agenda indisponíveis: %s", exc)
@@ -42,7 +48,16 @@ async def scheduler_loop():
             today = moment.date().isoformat()
             if briefing_at and moment.strftime("%H:%M") == briefing_at and db.get_state("last_briefing") != today:
                 db.set_state("last_briefing", today)
-                await devices.announce(await assistant.day_briefing(greet=True))
+                briefing = await assistant.day_briefing(greet=True)
+                await devices.announce(briefing)
+                devices.telegram_notify(f"☀️ {briefing}")
+            for routine in routines.due(moment):
+                log.info("Rotina agendada: %s", routine["name"])
+                asyncio.create_task(run_scheduled_routine(routine))
+            if int(moment.timestamp()) % 5 == 0:
+                for dev in list(devices.DEVICES.values()):
+                    await dev.push_config(only_if_changed=True)   # modo noite entrando/saindo
+                    await dev.push_schedule(only_if_changed=True)  # alarmes mudaram
             for key, info in list(devices.RINGING.items()):
                 if time.time() - info["since"] > 120:
                     devices.RINGING.pop(key, None)
@@ -51,12 +66,26 @@ async def scheduler_loop():
         await asyncio.sleep(1)
 
 
+async def run_scheduled_routine(routine: dict):
+    try:
+        reply, actions = await assistant.run_routine(routine, None, "rotina")
+        override = await devices.apply_actions(actions, None)
+        reply = override if override is not None else reply
+        if reply:
+            await devices.announce(reply)
+            devices.telegram_notify(f"🔁 {routine['name']}: {reply}")
+        db.add_history("rotina", None, routine["name"], reply or "(ok)")
+    except Exception as exc:
+        log.exception("Rotina %s falhou: %s", routine["name"], exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     asyncio.get_running_loop().run_in_executor(None, services.vosk_model)  # pré-carrega
-    task = asyncio.create_task(scheduler_loop())
+    tasks = [asyncio.create_task(scheduler_loop()), asyncio.create_task(telegram_bot.run())]
     yield
-    task.cancel()
+    for task in tasks:
+        task.cancel()
 
 
 app = FastAPI(title="Assistente ESP32", lifespan=lifespan)
@@ -64,11 +93,21 @@ app = FastAPI(title="Assistente ESP32", lifespan=lifespan)
 
 # ======================= autenticação =======================
 
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
 def require_admin(request: Request):
+    ip = client_ip(request)
+    if env.is_blocked(ip):
+        raise HTTPException(429, "Muitas tentativas erradas. Espere 10 minutos.")
     auth = request.headers.get("authorization", "")
     token = auth[7:] if auth.lower().startswith("bearer ") else request.query_params.get("token")
-    if not token_ok(token, ADMIN_TOKEN):
+    if not token_ok(token, env.ADMIN_TOKEN):
+        env.register_fail(ip)
+        log.warning("Token do painel errado vindo de %s", ip)
         raise HTTPException(401, "Token inválido")
+    env.register_success(ip)
 
 
 api = Depends(require_admin)
@@ -104,6 +143,11 @@ class EventBody(BaseModel):
 class NameBody(BaseModel):
     name: str
     split: bool = False
+
+
+class HomeBody(BaseModel):
+    name: str
+    on: bool
 
 
 class MusicBody(BaseModel):
@@ -166,13 +210,15 @@ async def test_llm():
 
 async def _reply_payload(text: str, body_device: str | None, speak_on_device: bool, want_audio: bool, source: str):
     reply, actions = await assistant.handle_text(text, body_device, source=source)
-    payload = {"text": text, "reply": reply, "audio": None}
+    payload = {"text": text, "reply": reply, "audio": None, "audio_mime": None}
     if reply and speak_on_device and body_device in devices.DEVICES:
         dev = devices.DEVICES[body_device]
-        dev.run(dev.speak(reply))
+        if dev.task is None or dev.task.done() or not dev.music_active():
+            dev.run(dev.speak(reply))
     elif reply and want_audio:
         try:
-            payload["audio"] = base64.b64encode(await services.tts_mp3(reply)).decode()
+            audio, mime = await services.tts_audio(reply)
+            payload["audio"], payload["audio_mime"] = base64.b64encode(audio).decode(), mime
         except Exception as exc:
             log.warning("TTS para o navegador falhou: %s", exc)
     return payload
@@ -406,15 +452,143 @@ async def device_beep(device_id: str):
     return {"ok": True}
 
 
+# ---- notas ----
+
+@app.get("/api/notes", dependencies=[api])
+def get_notes():
+    return notes.all_notes()
+
+
+@app.post("/api/notes", dependencies=[api])
+def add_note(body: NameBody):
+    if not body.name.strip():
+        raise HTTPException(400, "Nota vazia")
+    return notes.add(body.name)
+
+
+@app.delete("/api/notes/{note_id}", dependencies=[api])
+def delete_note(note_id: int):
+    notes.delete(note_id)
+    return {"ok": True}
+
+
+# ---- casa inteligente ----
+
+@app.post("/api/home/power", dependencies=[api])
+async def home_power(body: HomeBody):
+    said = await home.control(body.name, body.on)
+    if not said:
+        raise HTTPException(404, "Aparelho não encontrado")
+    return {"message": said}
+
+
+# ---- rotinas e anúncios ----
+
+@app.post("/api/routines/run", dependencies=[api])
+async def run_routine(body: NameBody):
+    routine = next((r for r in routines.all_routines() if r["name"] == body.name), None)
+    if not routine:
+        raise HTTPException(404, "Rotina não encontrada (salve os ajustes antes)")
+    asyncio.create_task(run_scheduled_routine(routine))
+    return {"ok": True}
+
+
+@app.post("/api/announce", dependencies=[api])
+async def announce_all(body: SayBody):
+    if not devices.DEVICES:
+        raise HTTPException(404, "Nenhum aparelho conectado")
+    await devices.apply_actions({"announce": body.text}, None)
+    return {"ok": True}
+
+
+# ---- Telegram, voz offline ----
+
+@app.get("/api/integrations", dependencies=[api])
+def integrations():
+    return {"telegram": telegram_bot.status(), "piper": services.piper_status(),
+            "ffmpeg": bool(music.ffmpeg_path())}
+
+
+# ---- segurança ----
+
+@app.post("/api/tokens/rotate", dependencies=[api])
+async def rotate_token(body: NameBody):
+    if body.name not in ("ADMIN_TOKEN", "DEVICE_TOKEN"):
+        raise HTTPException(400, "Use ADMIN_TOKEN ou DEVICE_TOKEN")
+    new = env.rotate(body.name)
+    if body.name == "DEVICE_TOKEN":
+        for dev in list(devices.DEVICES.values()):
+            await dev.send_json({"type": "set_token", "token": new})
+    log.info("%s trocado pelo painel", body.name)
+    return {"name": body.name, "token": new}
+
+
+# ---- atualização de firmware (OTA) ----
+
+def firmware_info() -> dict:
+    if not FIRMWARE.exists():
+        return {"available": False}
+    data = FIRMWARE.read_bytes()
+    return {"available": True, "size": len(data), "md5": hashlib.md5(data).hexdigest(),
+            "uploaded": datetime.fromtimestamp(FIRMWARE.stat().st_mtime).isoformat(timespec="seconds")}
+
+
+@app.get("/api/firmware", dependencies=[api])
+def get_firmware():
+    return firmware_info()
+
+
+@app.post("/api/firmware", dependencies=[api])
+async def upload_firmware(request: Request):
+    data = await request.body()
+    if len(data) < 100_000 or data[0] != 0xE9:  # imagens do ESP32 começam com o byte mágico 0xE9
+        raise HTTPException(400, "Isso não parece um firmware.bin do ESP32")
+    FIRMWARE.write_bytes(data)
+    return firmware_info()
+
+
+@app.post("/api/devices/{device_id}/ota", dependencies=[api])
+async def device_ota(device_id: str):
+    dev = devices.DEVICES.get(device_id)
+    if not dev:
+        raise HTTPException(404, "Dispositivo offline")
+    if not FIRMWARE.exists():
+        raise HTTPException(400, "Envie o firmware.bin primeiro")
+    host = dev.server_host  # o mesmo endereço que o ESP32 usou para conectar
+    if not host:
+        raise HTTPException(500, "Não sei o endereço do servidor visto pelo aparelho")
+    url = f"http://{host}/ota/firmware.bin?token={env.DEVICE_TOKEN}"
+    dev.ota_status = "atualizando…"
+    await dev.stop_activity()
+    await dev.send_json({"type": "ota", "url": url})
+    return {"ok": True}
+
+
+@app.get("/ota/firmware.bin")
+def ota_download(request: Request, token: str = ""):
+    accepted, _ = env.device_token_ok(token)
+    if not accepted:
+        env.register_fail(client_ip(request))
+        raise HTTPException(401, "Token inválido")
+    if not FIRMWARE.exists():
+        raise HTTPException(404, "Sem firmware")
+    return FileResponse(FIRMWARE, media_type="application/octet-stream",
+                        headers={"x-MD5": firmware_info()["md5"]})
+
+
 # ======================= WebSocket do ESP32 =======================
 
 @app.websocket("/ws/device")
 async def device_ws(ws: WebSocket):
     token = ws.query_params.get("token")
     device_id = (ws.query_params.get("id") or "").strip()[:40]
-    if not token_ok(token, DEVICE_TOKEN) or not device_id:
+    ip = ws.client.host if ws.client else "?"
+    accepted, old_token = env.device_token_ok(token)
+    if env.is_blocked(ip) or not accepted or not device_id:
+        if not env.is_blocked(ip):
+            env.register_fail(ip)
         await ws.close(code=1008)
-        log.warning("Conexão de dispositivo recusada (token ou id inválido)")
+        log.warning("Conexão de dispositivo recusada de %s (token ou id inválido)", ip)
         return
     await ws.accept()
     old = devices.DEVICES.get(device_id)
@@ -428,7 +602,10 @@ async def device_ws(ws: WebSocket):
     db.save_device(device_id, {})  # registra / atualiza last_seen
     log.info("Dispositivo conectado: %s (%s)", device_id, dev.ip)
     try:
+        if old_token:  # token foi trocado no painel: entrega o novo para o aparelho
+            await dev.send_json({"type": "set_token", "token": env.DEVICE_TOKEN})
         await dev.push_config()
+        await dev.push_schedule()
         await dev.set_state("idle")
         while True:
             message = await ws.receive()
