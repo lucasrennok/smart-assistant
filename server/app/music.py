@@ -142,3 +142,16 @@ def open_decoder(source: str) -> subprocess.Popen:
     args += ["-i", source, "-vn", "-f", "s16le", "-ac", "1", "-ar", str(MUSIC_RATE), "-"]
     flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
     return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags)
+
+
+def decode_bytes(data: bytes, rate: int = 16000) -> bytes:
+    """Decodifica qualquer áudio (ex.: mensagem de voz .ogg do Telegram) para PCM 16 bits mono."""
+    exe = ffmpeg_path()
+    if not exe:
+        raise RuntimeError("ffmpeg não encontrado")
+    flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
+    proc = subprocess.run([exe, "-nostdin", "-loglevel", "error", "-i", "pipe:0", "-f", "s16le", "-ac", "1",
+                           "-ar", str(rate), "pipe:1"], input=data, capture_output=True, timeout=60, creationflags=flags)
+    if proc.returncode != 0:
+        raise RuntimeError("não consegui decodificar o áudio")
+    return proc.stdout
