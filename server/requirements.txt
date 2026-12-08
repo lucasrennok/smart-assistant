@@ -1,0 +1,11 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx>=0.27
+edge-tts>=6.1
+miniaudio>=1.59
+vosk>=0.3.45
+ddgs>=9.0
+tzdata>=2024.1
+cryptography>=42
+yt-dlp>=2024.10
+imageio-ffmpeg>=0.5
