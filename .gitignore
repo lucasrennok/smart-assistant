@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+server/.venv/
+server/.env
+server/data/
+server/models/
+server/certs/
+server/musicas/
+
+# Chaves (nunca versionar)
+*service-account*.json
+*credentials*.json
+
+# PlatformIO
+firmware/.pio/
+firmware/.vscode/
+
+# Sistema
+.DS_Store
+Thumbs.db
