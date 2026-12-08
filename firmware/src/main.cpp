@@ -9,17 +9,28 @@
  *   toque rápido ...... fala com a assistente / interrompe a fala ou a música / para o alarme
  *   segurar 3 s ....... abre o portal de configuração (Wi-Fi, servidor, token)
  *   segurar 10 s ...... apaga tudo e reinicia
+ *
+ * Despertador sem servidor: o servidor manda os próximos alarmes (hora em UTC). O ESP32 guarda
+ * na memória (NVS), acerta o relógio pela internet (NTP) e toca sozinho se o servidor sumir.
  */
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <HTTPUpdate.h>
 #include <Preferences.h>
 #include <WebSocketsClient.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include <driver/i2s.h>
 #include <math.h>
+#include <sys/time.h>
+#include <time.h>
 
 #include "config.h"
+
+#if LED_RING_PIN >= 0
+#include <Adafruit_NeoPixel.h>
+Adafruit_NeoPixel ring(LED_RING_COUNT, LED_RING_PIN, NEO_GRB + NEO_KHZ800);
+#endif
 
 #define MIC_PORT I2S_NUM_0
 #define SPK_PORT I2S_NUM_1
@@ -43,6 +54,18 @@ int ringingId = -1;
 unsigned long ringStarted = 0;
 float dcOffset = 0;
 uint32_t spkRate = SAMPLE_RATE;  // muda para 24 kHz quando toca música
+int alarmVolume = 80;
+bool nightMode = false;
+
+// alarmes guardados localmente (hora em epoch UTC)
+struct LocalAlarm {
+  int id;
+  uint32_t at;
+  bool fired;
+};
+LocalAlarm localAlarms[MAX_LOCAL_ALARMS];
+int localAlarmCount = 0;
+bool reconnectPending = false;
 
 // ======================================================================
 //                                ÁUDIO
@@ -129,12 +152,12 @@ void playPcm(const uint8_t* data, size_t len) {
 }
 
 // bipe senoidal (bloqueia pelo tempo do bipe)
-void beep(int freq, int ms, float level = 0.35f) {
+void beep(int freq, int ms, float level = 0.35f, int volOverride = -1) {
   static int16_t buf[256];
   setSpeakerRate(SAMPLE_RATE);
   int total = SAMPLE_RATE * ms / 1000;
   float phase = 0, step = 2 * PI * freq / SAMPLE_RATE;
-  int vol = max(volume, 25);
+  int vol = volOverride >= 0 ? volOverride : max(volume, 25);
   while (total > 0) {
     int n = min(128, total);
     for (int k = 0; k < n; k++) {
@@ -181,8 +204,43 @@ void flushMic() {
 //                                 LED
 // ======================================================================
 
+#if LED_RING_PIN >= 0
+// anel: cor por estado (ouvindo = ciano, pensando = gira, falando = pulsa, música = roxo, alarme = laranja)
+void updateRing(unsigned long t) {
+  static unsigned long last = 0;
+  if (t - last < 40) return;
+  last = t;
+  uint8_t bright = nightMode ? 15 : 60;
+  ring.setBrightness(bright);
+  ring.clear();
+  bool online = WiFi.status() == WL_CONNECTED && wsConnected;
+  if (!online) {
+    if ((t / 500) % 2) ring.setPixelColor(0, ring.Color(255, 0, 0));
+  } else if (ringing) {
+    uint32_t c = (t / 250) % 2 ? ring.Color(255, 120, 0) : 0;
+    ring.fill(c);
+  } else if (!ledEnabled) {
+    // apagado
+  } else if (serverState == "listening") {
+    ring.fill(ring.Color(0, 200, 255));
+  } else if (serverState == "thinking") {
+    int pos = (t / 60) % LED_RING_COUNT;
+    for (int i = 0; i < 3; i++) ring.setPixelColor((pos + i) % LED_RING_COUNT, ring.Color(0, 120, 255));
+  } else if (serverState == "speaking") {
+    uint8_t v = 60 + (uint8_t)(120 * (0.5f + 0.5f * sinf(t / 150.0f)));
+    ring.fill(ring.Color(0, v, v));
+  } else if (serverState == "music" || serverState == "paused") {
+    ring.fill(ring.Color(90, 0, 160));
+  }
+  ring.show();
+}
+#endif
+
 void updateLed() {
   unsigned long t = millis();
+#if LED_RING_PIN >= 0
+  updateRing(t);
+#endif
   bool on = false;
   if (WiFi.status() != WL_CONNECTED || !wsConnected) on = (t / 120) % 8 == 0;  // piscadinha: sem conexão
   else if (ringing) on = (t / 150) % 2;
@@ -195,8 +253,137 @@ void updateLed() {
 }
 
 // ======================================================================
+//                   ALARMES LOCAIS (tocam sem o servidor)
+// ======================================================================
+
+void saveLocalAlarms() {
+  JsonDocument doc;
+  JsonArray arr = doc.to<JsonArray>();
+  for (int i = 0; i < localAlarmCount; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["id"] = localAlarms[i].id;
+    o["at"] = localAlarms[i].at;
+    o["f"] = localAlarms[i].fired;
+  }
+  String s;
+  serializeJson(doc, s);
+  prefs.begin("assistente", false);
+  prefs.putString("alarms", s);
+  prefs.end();
+}
+
+void loadLocalAlarms() {
+  prefs.begin("assistente", true);
+  String s = prefs.getString("alarms", "[]");
+  prefs.end();
+  JsonDocument doc;
+  if (deserializeJson(doc, s)) return;
+  localAlarmCount = 0;
+  for (JsonObject o : doc.as<JsonArray>()) {
+    if (localAlarmCount >= MAX_LOCAL_ALARMS) break;
+    localAlarms[localAlarmCount++] = {o["id"] | -1, o["at"] | 0u, o["f"] | false};
+  }
+  Serial.printf("[alarmes] %d guardados na memória\n", localAlarmCount);
+}
+
+void markAlarmFired(int id) {
+  bool changed = false;
+  for (int i = 0; i < localAlarmCount; i++) {
+    if (localAlarms[i].id == id && !localAlarms[i].fired && (uint32_t)time(nullptr) + 60 >= localAlarms[i].at) {
+      localAlarms[i].fired = true;
+      changed = true;
+    }
+  }
+  if (changed) saveLocalAlarms();
+}
+
+bool clockValid() { return time(nullptr) > 1700000000; }
+
+void startRinging(int id) {
+  ringing = true;
+  playing = false;
+  setSpeakerRate(SAMPLE_RATE);
+  ringingId = id;
+  ringStarted = millis();
+}
+
+// chamado a cada segundo: toca alarmes vencidos se o servidor não tocou
+void checkLocalAlarms() {
+  static unsigned long last = 0;
+  if (millis() - last < 1000) return;
+  last = millis();
+  if (!clockValid() || ringing) return;
+  uint32_t now = time(nullptr);
+  for (int i = 0; i < localAlarmCount; i++) {
+    LocalAlarm& a = localAlarms[i];
+    if (a.fired || now < a.at) continue;
+    if (now > a.at + 600) {  // passou há mais de 10 min (ex.: estava desligado): não toca atrasado
+      a.fired = true;
+      saveLocalAlarms();
+      continue;
+    }
+    if (wsConnected && now < a.at + SERVER_GRACE_S) continue;  // dá tempo do servidor mandar
+    Serial.printf("[alarmes] tocando o alarme %d sem o servidor\n", a.id);
+    a.fired = true;
+    saveLocalAlarms();
+    startRinging(a.id);
+    break;
+  }
+}
+
+void handleAlarmList(JsonDocument& doc) {
+  // acerta o relógio pelo servidor se o NTP ainda não respondeu
+  uint32_t serverNow = doc["now"] | 0u;
+  if (!clockValid() && serverNow > 1700000000) {
+    struct timeval tv = {(time_t)serverNow, 0};
+    settimeofday(&tv, nullptr);
+    Serial.println("[relógio] acertado pelo servidor");
+  }
+  LocalAlarm fresh[MAX_LOCAL_ALARMS];
+  int n = 0;
+  for (JsonObject o : doc["items"].as<JsonArray>()) {
+    if (n >= MAX_LOCAL_ALARMS) break;
+    int id = o["id"] | -1;
+    uint32_t at = o["at"] | 0u;
+    bool fired = false;
+    for (int i = 0; i < localAlarmCount; i++)
+      if (localAlarms[i].id == id && localAlarms[i].at == at) fired = localAlarms[i].fired;
+    fresh[n++] = {id, at, fired};
+  }
+  memcpy(localAlarms, fresh, sizeof(LocalAlarm) * n);
+  localAlarmCount = n;
+  saveLocalAlarms();
+  Serial.printf("[alarmes] %d recebidos do servidor\n", n);
+}
+
+// ======================================================================
+//                          ATUALIZAÇÃO (OTA)
+// ======================================================================
+
+void runOta(const String& url) {
+  Serial.printf("[ota] baixando %s\n", url.c_str());
+  playing = false;
+  i2s_zero_dma_buffer(SPK_PORT);
+  WiFiClient client;
+  httpUpdate.setLedPin(LED_PIN, HIGH);
+  httpUpdate.rebootOnUpdate(true);
+  t_httpUpdate_return ret = httpUpdate.update(client, url);
+  // só chega aqui se falhou (em caso de sucesso o ESP32 reinicia)
+  JsonDocument doc;
+  doc["type"] = "ota_result";
+  doc["ok"] = ret == HTTP_UPDATE_NO_UPDATES;
+  doc["error"] = httpUpdate.getLastErrorString();
+  String s;
+  serializeJson(doc, s);
+  ws.sendTXT(s);
+  Serial.printf("[ota] falhou: %s\n", httpUpdate.getLastErrorString().c_str());
+}
+
+// ======================================================================
 //                              WEBSOCKET
 // ======================================================================
+
+void connectWebSocket();
 
 void sendJson(const JsonDocument& doc) {
   String s;
@@ -232,6 +419,8 @@ void handleText(uint8_t* payload, size_t length) {
     volume = doc["volume"] | 70;
     micGain = doc["mic_gain"] | 16;
     ledEnabled = doc["led"] | true;
+    alarmVolume = doc["alarm_volume"] | 80;
+    nightMode = doc["night"] | false;
     Serial.printf("[cfg] modo=%s volume=%d ganho=%d\n", mode.c_str(), volume, micGain);
   } else if (type == "state") {
     String prev = serverState;
@@ -248,13 +437,25 @@ void handleText(uint8_t* payload, size_t length) {
     i2s_zero_dma_buffer(SPK_PORT);
     setSpeakerRate(SAMPLE_RATE);
   } else if (type == "alarm") {
-    ringing = true;
-    playing = false;
-    setSpeakerRate(SAMPLE_RATE);
-    ringingId = doc["id"] | -1;
-    ringStarted = millis();
-    playing = false;
+    int id = doc["id"] | -1;
+    markAlarmFired(id);
+    startRinging(id);
     Serial.printf("[alarme] %s\n", (const char*)(doc["label"] | ""));
+  } else if (type == "alarms") {
+    handleAlarmList(doc);
+  } else if (type == "set_token") {
+    String token = doc["token"] | "";
+    if (token.length() > 0) {
+      prefs.begin("assistente", false);
+      prefs.putString("token", token);
+      prefs.end();
+      deviceToken = token;
+      Serial.println("[token] novo DEVICE_TOKEN salvo, reconectando");
+      reconnectPending = true;  // reconecta fora do callback do WebSocket
+    }
+  } else if (type == "ota") {
+    String url = doc["url"] | "";
+    if (url.length() > 0) runOta(url);
   } else if (type == "alarm_stop") {
     stopRinging(false);
   } else if (type == "beep") {
@@ -406,7 +607,7 @@ void handleButton() {
 void ringStep() {
   // padrão "bi-bi-bi ... pausa", não bloqueia por muito tempo
   unsigned long t = (millis() - ringStarted) % 1200;
-  if (t < 600 && (t / 150) % 2 == 0) beep(988, 40, 0.5f);
+  if (t < 600 && (t / 150) % 2 == 0) beep(988, 40, 0.5f, alarmVolume);
   else delay(10);
   if (millis() - ringStarted > 120000) stopRinging(true);  // 2 minutos no máximo
 }
@@ -429,12 +630,19 @@ void setup() {
   deviceId = id;
   Serial.printf("\n[boot] Assistente ESP32 %s — id %s\n", FW_VERSION, id);
 
+#if LED_RING_PIN >= 0
+  ring.begin();
+  ring.clear();
+  ring.show();
+#endif
   setupSpeaker();
   setupMic();
   loadPrefs();
+  loadLocalAlarms();
 
   runPortal(serverHost.isEmpty() || deviceToken.isEmpty());
   WiFi.setSleep(false);  // menos atraso no áudio
+  configTime(0, 0, NTP_SERVER, "time.google.com");  // relógio em UTC (os alarmes vêm em UTC)
   Serial.printf("[wifi] conectado: %s  servidor: %s:%u\n", WiFi.localIP().toString().c_str(),
                 serverHost.c_str(), serverPort);
 
@@ -443,8 +651,14 @@ void setup() {
 
 void loop() {
   ws.loop();
+  if (reconnectPending) {
+    reconnectPending = false;
+    ws.disconnect();
+    connectWebSocket();
+  }
   handleButton();
   updateLed();
+  checkLocalAlarms();
 
   if (ringing) {
     ringStep();
