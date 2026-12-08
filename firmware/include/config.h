@@ -19,9 +19,17 @@
 #define BUTTON_EXT_PIN  4
 #define LED_PIN         2
 
+// Anel de LEDs WS2812 / NeoPixel (opcional, estilo Alexa). -1 = desligado.
+// Ligação: DIN do anel → GPIO 13, 5V → VIN, GND → GND.
+#define LED_RING_PIN    -1
+#define LED_RING_COUNT  12
+
 // ===================== Outros =====================
-#define FW_VERSION       "1.0.0"
+#define FW_VERSION       "1.1.0"
 #define SAMPLE_RATE      16000
 #define AP_PASSWORD      "assistente"   // senha da rede de configuração "Assistente-XXXX"
 #define LONG_PRESS_MS    3000           // segurar 3 s: abre o portal de configuração
 #define RESET_PRESS_MS   10000          // segurar 10 s: apaga Wi-Fi e configurações
+#define MAX_LOCAL_ALARMS 20             // alarmes guardados para tocar sem o servidor
+#define SERVER_GRACE_S   20             // conectado: espera o servidor mandar o alarme por até 20 s
+#define NTP_SERVER       "pool.ntp.org"
