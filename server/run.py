@@ -7,7 +7,6 @@ Se existir certs/cert.pem + certs/key.pem (gere com scripts/gerar_certificado.py
 também sobe HTTPS (porta 8443) — necessário para usar o microfone do celular no painel.
 """
 import asyncio
-import socket
 import sys
 from pathlib import Path
 
@@ -22,21 +21,11 @@ if "--background" in sys.argv:
 import uvicorn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from app.env import ADMIN_TOKEN, DEVICE_TOKEN, HTTP_PORT, HTTPS_PORT, SERVER_DIR  # noqa: E402
-
-
-def lan_ip() -> str:
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except OSError:
-        return "127.0.0.1"
+from app.env import DEVICE_TOKEN, HTTP_PORT, HTTPS_PORT, SERVER_DIR, lan_ip  # noqa: E402
 
 
 async def main():
+    from app import auth
     from app.main import app
 
     cert = SERVER_DIR / "certs" / "cert.pem"
@@ -48,13 +37,15 @@ async def main():
                                                      lifespan="off")))  # agendador roda só no HTTP
 
     ip = lan_ip()
-    print("\n=================== Assistente ESP32 ===================")
+    print("\n======================== Jorge ========================")
     print(f" Painel no PC ........ http://localhost:{HTTP_PORT}")
     print(f" Painel na rede ...... http://{ip}:{HTTP_PORT}")
     if len(servers) > 1:
         print(f" Painel HTTPS (mic) .. https://{ip}:{HTTPS_PORT}")
     print(f" Servidor p/ ESP32 ... {ip}  porta {HTTP_PORT}")
-    print(f" ADMIN_TOKEN ......... {ADMIN_TOKEN}")
+    if auth.using_default_password():
+        print(" Login do painel ..... admin / alexaclone  (troque no primeiro acesso)")
+    print(f" Configurar ESP32 .... http://localhost:{HTTP_PORT}/configurar.html  (Bluetooth)")
     print(f" DEVICE_TOKEN ........ {DEVICE_TOKEN}")
     print("=========================================================\n")
     await asyncio.gather(*(s.serve() for s in servers))
