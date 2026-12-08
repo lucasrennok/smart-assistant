@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 820" font-family="Segoe UI, Roboto, Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
+<rect width="1000" height="820" fill="#ffffff"/>
+<text x="500" y="40" text-anchor="middle" font-size="22" font-weight="700" fill="#1b1f27">Assistente ESP32 — esquema de ligação</text>
+<rect x="400" y="90" width="200" height="452" rx="10" fill="#1f3b57" stroke="#0d2236" stroke-width="2"/>
+<rect x="455" y="98" width="90" height="70" rx="4" fill="#b9c2cc" stroke="#7b8794"/>
+<text x="500" y="138" text-anchor="middle" font-size="13" font-weight="700" fill="#1b1f27">ESP32</text>
+<text x="500" y="154" text-anchor="middle" font-size="9" fill="#1b1f27">WROOM-32</text>
+<text x="500" y="532" text-anchor="middle" font-size="11" fill="#cfe3f7">USB (5 V)</text>
+<text x="500" y="288" text-anchor="middle" font-size="12" fill="#cfe3f7">DevKit 30 pinos</text>
+<text x="500" y="316" text-anchor="middle" font-size="11" fill="#cfe3f7">BOOT = GPIO 0</text>
+<text x="500" y="344" text-anchor="middle" font-size="11" fill="#cfe3f7">LED azul = GPIO 2</text>
+<circle cx="400" cy="120" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="412" y="124" font-size="12" fill="#9fb3c8">EN</text>
+<circle cx="400" cy="148" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="412" y="152" font-size="12" fill="#9fb3c8">VP</text>
+<circle cx="400" cy="176" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="412" y="180" font-size="12" fill="#9fb3c8">VN</text>
+<circle cx="400" cy="204" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="412" y="208" font-size="12" fill="#9fb3c8">D34</text>
+<circle cx="400" cy="232" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="412" y="236" font-size="12" fill="#9fb3c8">D35</text>
+<circle cx="400" cy="260" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="412" y="264" font-size="12" fill="#ffffff">D32</text>
+<circle cx="400" cy="288" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="412" y="292" font-size="12" fill="#ffffff">D33</text>
+<circle cx="400" cy="316" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="412" y="320" font-size="12" fill="#ffffff">D25</text>
+<circle cx="400" cy="344" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="412" y="348" font-size="12" fill="#ffffff">D26</text>
+<circle cx="400" cy="372" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="412" y="376" font-size="12" fill="#ffffff">D27</text>
+<circle cx="400" cy="400" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="412" y="404" font-size="12" fill="#9fb3c8">D14</text>
+<circle cx="400" cy="428" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="412" y="432" font-size="12" fill="#9fb3c8">D12</text>
+<circle cx="400" cy="456" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="412" y="460" font-size="12" fill="#9fb3c8">D13</text>
+<circle cx="400" cy="484" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="412" y="488" font-size="12" fill="#ffffff">GND</text>
+<circle cx="400" cy="512" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="412" y="516" font-size="12" fill="#ffffff">VIN</text>
+<circle cx="600" cy="120" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="124" font-size="12" text-anchor="end" fill="#9fb3c8">D23</text>
+<circle cx="600" cy="148" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="588" y="152" font-size="12" text-anchor="end" fill="#ffffff">D22</text>
+<circle cx="600" cy="176" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="180" font-size="12" text-anchor="end" fill="#9fb3c8">TX0</text>
+<circle cx="600" cy="204" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="208" font-size="12" text-anchor="end" fill="#9fb3c8">RX0</text>
+<circle cx="600" cy="232" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="236" font-size="12" text-anchor="end" fill="#9fb3c8">D21</text>
+<circle cx="600" cy="260" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="264" font-size="12" text-anchor="end" fill="#9fb3c8">D19</text>
+<circle cx="600" cy="288" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="292" font-size="12" text-anchor="end" fill="#9fb3c8">D18</text>
+<circle cx="600" cy="316" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="320" font-size="12" text-anchor="end" fill="#9fb3c8">D5</text>
+<circle cx="600" cy="344" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="348" font-size="12" text-anchor="end" fill="#9fb3c8">TX2</text>
+<circle cx="600" cy="372" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="376" font-size="12" text-anchor="end" fill="#9fb3c8">RX2</text>
+<circle cx="600" cy="400" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="588" y="404" font-size="12" text-anchor="end" fill="#ffffff">D4</text>
+<circle cx="600" cy="428" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="432" font-size="12" text-anchor="end" fill="#9fb3c8">D2</text>
+<circle cx="600" cy="456" r="5" fill="#7f93a8" stroke="#0d2236"/>
+<text x="588" y="460" font-size="12" text-anchor="end" fill="#9fb3c8">D15</text>
+<circle cx="600" cy="484" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="588" y="488" font-size="12" text-anchor="end" fill="#ffffff">GND</text>
+<circle cx="600" cy="512" r="5" fill="#ffd166" stroke="#0d2236"/>
+<text x="588" y="516" font-size="12" text-anchor="end" fill="#ffffff">3V3</text>
+<rect x="70" y="130" width="150" height="220" rx="8" fill="#2d6a4f" stroke="#333" stroke-width="1.5"/>
+<text x="145.0" y="152" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">INMP441</text>
+<text x="145.0" y="368" text-anchor="middle" font-size="12" fill="#444">microfone I2S</text>
+<circle cx="220" cy="180" r="5" fill="#ffd166" stroke="#333"/>
+<text x="208" y="184" font-size="12" text-anchor="end" fill="#fff">VDD</text>
+<circle cx="220" cy="210" r="5" fill="#ffd166" stroke="#333"/>
+<text x="208" y="214" font-size="12" text-anchor="end" fill="#fff">GND</text>
+<circle cx="220" cy="240" r="5" fill="#ffd166" stroke="#333"/>
+<text x="208" y="244" font-size="12" text-anchor="end" fill="#fff">L/R</text>
+<circle cx="220" cy="270" r="5" fill="#ffd166" stroke="#333"/>
+<text x="208" y="274" font-size="12" text-anchor="end" fill="#fff">SCK</text>
+<circle cx="220" cy="300" r="5" fill="#ffd166" stroke="#333"/>
+<text x="208" y="304" font-size="12" text-anchor="end" fill="#fff">WS</text>
+<circle cx="220" cy="330" r="5" fill="#ffd166" stroke="#333"/>
+<text x="208" y="334" font-size="12" text-anchor="end" fill="#fff">SD</text>
+<rect x="790" y="130" width="150" height="250" rx="8" fill="#7b2cbf" stroke="#333" stroke-width="1.5"/>
+<text x="865.0" y="152" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">MAX98357A</text>
+<text x="865.0" y="122" text-anchor="middle" font-size="12" fill="#444">amplificador I2S</text>
+<circle cx="790" cy="180" r="5" fill="#ffd166" stroke="#333"/>
+<text x="802" y="184" font-size="12" text-anchor="start" fill="#fff">VIN</text>
+<circle cx="790" cy="210" r="5" fill="#ffd166" stroke="#333"/>
+<text x="802" y="214" font-size="12" text-anchor="start" fill="#fff">GND</text>
+<circle cx="790" cy="240" r="5" fill="#ffd166" stroke="#333"/>
+<text x="802" y="244" font-size="12" text-anchor="start" fill="#fff">DIN</text>
+<circle cx="790" cy="270" r="5" fill="#ffd166" stroke="#333"/>
+<text x="802" y="274" font-size="12" text-anchor="start" fill="#fff">BCLK</text>
+<circle cx="790" cy="300" r="5" fill="#ffd166" stroke="#333"/>
+<text x="802" y="304" font-size="12" text-anchor="start" fill="#fff">LRC</text>
+<circle cx="790" cy="330" r="5" fill="#ffd166" stroke="#333"/>
+<text x="802" y="334" font-size="12" text-anchor="start" fill="#fff">GAIN</text>
+<circle cx="790" cy="360" r="5" fill="#ffd166" stroke="#333"/>
+<text x="802" y="364" font-size="12" text-anchor="start" fill="#fff">SD</text>
+<polyline points="220,330 260,330 260,260 400,260" fill="none" stroke="#6a4c93" stroke-width="3" stroke-linejoin="round"/>
+<text x="262" y="254" font-size="11" font-weight="600" fill="#6a4c93">SD → D32</text>
+<polyline points="220,270 290,270 290,288 400,288" fill="none" stroke="#1d4ed8" stroke-width="3" stroke-linejoin="round"/>
+<text x="292" y="282" font-size="11" font-weight="600" fill="#1d4ed8">SCK → D33</text>
+<polyline points="220,300 320,300 320,316 400,316" fill="none" stroke="#15803d" stroke-width="3" stroke-linejoin="round"/>
+<text x="322" y="310" font-size="11" font-weight="600" fill="#15803d">WS → D25</text>
+<polyline points="220,210 240,210 240,484 400,484" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+<text x="300" y="478" font-size="11" font-weight="600" fill="#111111">GND</text>
+<polyline points="220,240 240,240" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="240" cy="240" r="4" fill="#111"/>
+<polyline points="220,180 232,180 232,700 660,700 660,512 600,512" fill="none" stroke="#dc2626" stroke-width="3" stroke-linejoin="round"/>
+<text x="430" y="694" font-size="11" font-weight="600" fill="#dc2626">3V3 → VDD</text>
+<polyline points="790,240 700,240 700,148 600,148" fill="none" stroke="#c026d3" stroke-width="3" stroke-linejoin="round"/>
+<text x="620" y="142" font-size="11" font-weight="600" fill="#c026d3">DIN → D22</text>
+<polyline points="790,210 720,210 720,484 600,484" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+<text x="640" y="478" font-size="11" font-weight="600" fill="#111111">GND</text>
+<polyline points="790,270 750,270 750,610 380,610 380,344 400,344" fill="none" stroke="#0f766e" stroke-width="3" stroke-linejoin="round"/>
+<text x="560" y="604" font-size="11" font-weight="600" fill="#0f766e">BCLK → D26</text>
+<polyline points="790,300 765,300 765,630 370,630 370,372 400,372" fill="none" stroke="#a16207" stroke-width="3" stroke-linejoin="round"/>
+<text x="560" y="646" font-size="11" font-weight="600" fill="#a16207">LRC → D27</text>
+<polyline points="790,180 740,180 740,590 685,590 685,665 355,665 355,512 400,512" fill="none" stroke="#ea580c" stroke-width="3" stroke-linejoin="round"/>
+<text x="440" y="680" font-size="11" font-weight="600" fill="#ea580c">5 V (VIN) → VIN</text>
+<text x="850" y="334" font-size="10" fill="#fff">livre</text>
+<text x="850" y="364" font-size="10" fill="#fff">livre</text>
+<line x1="960" y1="190" x2="960" y2="208" stroke="#ea580c" stroke-width="2"/>
+<line x1="950" y1="208" x2="970" y2="208" stroke="#333" stroke-width="3"/>
+<path d="M950,216 Q960,210 970,216" fill="none" stroke="#333" stroke-width="3"/>
+<text x="960" y="184" text-anchor="middle" font-size="10" fill="#333">470 µF</text>
+<text x="960" y="232" text-anchor="middle" font-size="9" fill="#555">VIN</text>
+<text x="960" y="243" text-anchor="middle" font-size="9" fill="#555">GND</text>
+<circle cx="830" cy="380" r="4" fill="#333"/><circle cx="900" cy="380" r="4" fill="#333"/>
+<line x1="830" y1="380" x2="830" y2="440" stroke="#333" stroke-width="2"/>
+<line x1="900" y1="380" x2="900" y2="440" stroke="#333" stroke-width="2"/>
+<text x="822" y="406" text-anchor="end" font-size="14" font-weight="700">+</text>
+<text x="908" y="406" font-size="14" font-weight="700">−</text>
+<rect x="815" y="440" width="100" height="22" rx="4" fill="#444"/>
+<path d="M800,520 L815,462 L915,462 L930,520 Z" fill="#666" stroke="#333"/>
+<text x="865" y="540" text-anchor="middle" font-size="12" fill="#444">alto-falante 4–8 Ω, 3 W</text>
+<polyline points="600,400 640,400" fill="none" stroke="#7c4a1e" stroke-width="3" stroke-linejoin="round"/>
+<line x1="640" y1="400" x2="652" y2="390" stroke="#7c4a1e" stroke-width="3"/>
+<circle cx="640" cy="400" r="3" fill="#7c4a1e"/><circle cx="660" cy="400" r="3" fill="#7c4a1e"/>
+<polyline points="660,400 672,400 672,474" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+<line x1="664" y1="474" x2="680" y2="474" stroke="#111" stroke-width="3"/>
+<line x1="667" y1="479" x2="677" y2="479" stroke="#111" stroke-width="2"/>
+<text x="645" y="384" font-size="11" fill="#7c4a1e" font-weight="600">botão (opcional)</text>
+<text x="40" y="768" font-size="0"></text>
+<text x="40" y="768" font-size="0"></text>
+<text x="40" y="768" font-size="0"></text>
+<text x="40" y="768" font-size="0"></text>
+<text x="40" y="730" font-size="12.5" fill="#333">• L/R do microfone no GND = canal esquerdo.</text>
+<text x="40" y="750" font-size="12.5" fill="#333">• VIN do amplificador no 5 V (pino VIN da placa); o microfone SEMPRE no 3V3.</text>
+<text x="40" y="770" font-size="12.5" fill="#333">• Capacitor de 470–1000 µF entre VIN e GND do amplificador evita reinícios no volume alto.</text>
+<text x="40" y="790" font-size="12.5" fill="#333">• GAIN e SD do MAX98357A podem ficar desligados (ganho 9 dB, sempre ligado).</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo5ZmJmYzBkYS0zYmJkLTQ1ZGUtOWI0Ni0zZTI1NDdkYjQxY2UAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaNcQcdkNfohP4f1YueiiEfAAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDo2NjAzNTZkNS0yMzQ5LTQ0N2MtOGNlNy1jYmQzZmQxMjdkZWVscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoCXtQ19qHWqLrR5fs//yNCQAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggt6Gn2eXYo6F1xjl5zK+9nvr/5E6BhCK2hPZ8CR5FA4OkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaKUeJjeZu7LR2A8mAnHaBAUAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIBt84HZtnHeKRSFwEd5YZV4w9Q/NLSSpFoGQn10PwDoeZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GTFdZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjlmYmZjMGRhLTNiYmQtNDVkZS05YjQ2LTNlMjU0N2RiNDFjZS9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjVkOWFkMWMzLWM2NGQtNDc1YS1hNzg0LTNiNjY1ZjY4ZjYzY3JjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCC3oafZ5dijoXXGOXnMr72e+v/kToGEIraE9nwJHkUDg6JjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggSETZvZWdpeH+lTVH4VrCYMtVEHZuZ5EQVExJtxzzULaiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFgg5VGV3ayqMS4ItwI1NqYX3iQ6IwQUdJBqdYicDgaufFJ0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQB4KJVttyU2VzGsMb83LFGYmCpkxnWeXRvhXZTCM3czsPqSWkSkLx8T210sXh8/cATxDZatJyhL5BkXLFQ0yj20=</c2pa:manifest></metadata></svg>
