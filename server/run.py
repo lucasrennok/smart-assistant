@@ -11,6 +11,14 @@ import socket
 import sys
 from pathlib import Path
 
+# --background: sem janela (usado ao iniciar com o Windows); a saída vai para data/servidor.log
+if "--background" in sys.argv:
+    _log = Path(__file__).resolve().parent / "data" / "servidor.log"
+    _log.parent.mkdir(exist_ok=True)
+    if _log.exists() and _log.stat().st_size > 5_000_000:
+        _log.replace(_log.with_suffix(".log.old"))
+    sys.stdout = sys.stderr = open(_log, "a", encoding="utf-8", buffering=1)
+
 import uvicorn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

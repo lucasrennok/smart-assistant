@@ -9,3 +9,4 @@ tzdata>=2024.1
 cryptography>=42
 yt-dlp>=2024.10
 imageio-ffmpeg>=0.5
+paho-mqtt>=2.0
