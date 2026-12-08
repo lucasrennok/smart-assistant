@@ -10,12 +10,12 @@ from datetime import datetime
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 import hashlib
 
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import (agenda, assistant, auth, calendario, cronometro, db, devices, env, gcal, home, lists, music, notes,
-               routines, services, telegram_bot, weather)
+               routines, services, telegram_bot, tls, weather)
 from .env import DATA_DIR, SERVER_DIR, token_ok
 
 FIRMWARE = DATA_DIR / "firmware.bin"
@@ -88,7 +88,28 @@ async def lifespan(app: FastAPI):
         task.cancel()
 
 
-app = FastAPI(title="Assistente ESP32", lifespan=lifespan)
+app = FastAPI(title="Jorge", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), bluetooth=(self)",
+    # blob: para o microfone (AudioWorklet), data: para tocar a resposta falada
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self' 'unsafe-inline' blob:; "
+                                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; "
+                                "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+}
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # ======================= autenticação =======================
@@ -221,8 +242,8 @@ def logout(request: Request):
 
 
 @app.post("/api/auth/password")
-def change_password(body: PasswordBody, request: Request):
-    user = current_user(request)
+def change_password(body: PasswordBody, request: Request, user: dict = Depends(current_user)):
+    # Depends: o login é conferido ANTES de validar o corpo (sem login → 401, nunca 422)
     if not user["id"]:
         raise HTTPException(400, "Entre com usuário e senha para trocar a senha")
     error = auth.change_password(user["id"], body.current, body.new, body.username)
@@ -235,7 +256,15 @@ def change_password(body: PasswordBody, request: Request):
 @app.get("/api/server-info", dependencies=[api])
 def server_info(request: Request):
     """Dados para configurar um ESP32 novo pelo Bluetooth."""
-    return {"host": env.lan_ip(), "port": env.HTTP_PORT, "token": env.DEVICE_TOKEN}
+    return {"host": env.lan_ip(), "port": env.HTTP_PORT, "tls_port": env.DEVICE_TLS_PORT,
+            "token": env.DEVICE_TOKEN, "ca": tls.ca_pem(), "ca_fingerprint": tls.ca_fingerprint()}
+
+
+@app.get("/device-ca.pem")
+def device_ca():
+    """Certificado PÚBLICO da CA local (não é segredo). O ESP32 que não recebeu a CA pelo Bluetooth
+    baixa daqui no primeiro contato e depois só aceita servidores assinados por ela."""
+    return Response(tls.ca_pem(), media_type="application/x-pem-file")
 
 
 @app.get("/configurar.html")
@@ -639,7 +668,7 @@ async def device_ota(device_id: str):
     host = dev.server_host  # o mesmo endereço que o ESP32 usou para conectar
     if not host:
         raise HTTPException(500, "Não sei o endereço do servidor visto pelo aparelho")
-    url = f"http://{host}/ota/firmware.bin?token={env.DEVICE_TOKEN}"
+    url = f"https://{host}/ota/firmware.bin?token={env.DEVICE_TOKEN}"  # mesma conexão criptografada do aparelho
     dev.ota_status = "atualizando…"
     await dev.stop_activity()
     await dev.send_json({"type": "ota", "url": url})
@@ -648,6 +677,8 @@ async def device_ota(device_id: str):
 
 @app.get("/ota/firmware.bin")
 def ota_download(request: Request, token: str = ""):
+    if request.url.scheme != "https" and not env.ALLOW_INSECURE_DEVICES:
+        raise HTTPException(403, "Firmware só é entregue pela conexão criptografada")
     accepted, _ = env.device_token_ok(token)
     if not accepted:
         env.register_fail(client_ip(request))
@@ -665,6 +696,11 @@ async def device_ws(ws: WebSocket):
     token = ws.query_params.get("token")
     device_id = (ws.query_params.get("id") or "").strip()[:40]
     ip = ws.client.host if ws.client else "?"
+    if ws.url.scheme != "wss" and not env.ALLOW_INSECURE_DEVICES:
+        await ws.close(code=1008)
+        log.warning("Conexão sem criptografia recusada de %s (o ESP32 deve usar wss na porta %s)",
+                    ip, env.DEVICE_TLS_PORT)
+        return
     accepted, old_token = env.device_token_ok(token)
     if env.is_blocked(ip) or not accepted or not device_id:
         if not env.is_blocked(ip):
