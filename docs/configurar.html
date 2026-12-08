@@ -24,6 +24,8 @@
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
     .step { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 8px; }
     label { display: grid; gap: 6px; font-size: .85rem; color: var(--muted); margin-bottom: 10px; }
+    textarea { width: 100%; background: #0f1218; color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+               padding: 8px 10px; font: .75rem ui-monospace, monospace; }
     input { width: 100%; background: #0f1218; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; font: inherit; }
     .row { display: flex; gap: 8px; }
     .row > * { flex: 1; }
@@ -74,7 +76,11 @@
       <label>IP do servidor (o PC) <input id="host" placeholder="192.168.0.10"></label>
       <label>Porta <input id="port" type="number" value="8000"></label>
       <label>DEVICE_TOKEN <input id="token" autocomplete="off"></label>
+      <label>Porta criptografada <input id="tls-port" type="number" value="8444"></label>
+      <label>Certificado da CA (opcional; abra http://IP-DO-PC:8000/device-ca.pem e cole aqui)
+        <textarea id="ca" rows="3" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
     </details>
+    <p id="tls-info"><small></small></p>
     <button id="btn-send" class="primary">Conectar o Jorge</button>
     <div id="send-msg"></div>
   </section>
@@ -105,6 +111,15 @@ const hash = new URLSearchParams(location.hash.slice(1));
 $("#host").value = hash.get("host") || loadLocal("host");
 $("#port").value = hash.get("port") || loadLocal("port") || "8000";
 $("#token").value = hash.get("token") || loadLocal("token");
+$("#tls-port").value = hash.get("tls_port") || loadLocal("tls_port") || "8444";
+$("#ca").value = hash.get("ca") || loadLocal("ca");
+function tlsInfo() {
+  $("#tls-info").innerHTML = $("#ca").value.includes("BEGIN CERTIFICATE")
+    ? "<small>🔒 O certificado do servidor vai ser fixado no Jorge: a conexão é criptografada e ele só aceita o seu servidor.</small>"
+    : "<small>🔒 A conexão é criptografada. Sem o certificado aqui, o Jorge pega o certificado no primeiro contato com o servidor (abra pelo painel para já levar o certificado).</small>";
+}
+$("#ca").addEventListener("input", tlsInfo);
+tlsInfo();
 if (hash.get("host")) history.replaceState(null, "", location.pathname);  // tira o token da barra de endereço
 if (!$("#host").value || !$("#token").value) $("#server-box").open = true;
 
@@ -200,13 +215,32 @@ $("#btn-send").addEventListener("click", async () => {
   const cfg = {
     cmd: "wifi", ssid: $("#ssid").value.trim(), pass: $("#pass").value,
     host: $("#host").value.trim(), port: +$("#port").value || 8000, token: $("#token").value.trim(),
+    tls_port: +$("#tls-port").value || 8444,
   };
+  const ca = $("#ca").value.trim();
+  if (ca && !/^-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----$/.test(ca)) {
+    $("#server-box").open = true;
+    return msg("#send-msg", "O certificado da CA não parece válido.", "err");
+  }
+  if (cfg.pass && cfg.pass.length < 8) return msg("#send-msg", "Senhas de Wi-Fi têm pelo menos 8 caracteres.", "err");
   if (!cfg.ssid) return msg("#send-msg", "Escolha ou digite a rede Wi-Fi.", "err");
   if (!cfg.host || !cfg.token) { $("#server-box").open = true; return msg("#send-msg", "Preencha o IP do servidor e o DEVICE_TOKEN.", "err"); }
   saveLocal("host", cfg.host); saveLocal("port", cfg.port); saveLocal("token", cfg.token);
+  saveLocal("tls_port", cfg.tls_port); if (ca) saveLocal("ca", ca);
   $("#btn-send").disabled = true;
-  msg("#send-msg", "Conectando o Jorge no Wi-Fi… (até 20 segundos)");
   try {
+    if (ca) {
+      // o certificado não cabe numa escrita BLE: vai em partes, cada uma confirmada pelo Jorge
+      msg("#send-msg", "Enviando o certificado do servidor…");
+      const parts = ca.match(/[\s\S]{1,180}/g);
+      for (let i = 0; i < parts.length; i++) {
+        const ack = waitFor(["ca_part", "ca_ok", "ca_fail"], 10000);
+        await send({ cmd: "ca", i, n: parts.length, d: parts[i] });
+        const st = await ack;
+        if (st.st === "ca_fail") throw new Error("O Jorge recusou o certificado.");
+      }
+    }
+    msg("#send-msg", "Conectando o Jorge no Wi-Fi… (até 20 segundos)");
     const result = waitFor(["ok", "fail"], 40000);
     await send(cfg);
     const st = await result;

@@ -790,7 +790,8 @@ $("#password-form").addEventListener("submit", async (e) => {
 $("#ble-setup").addEventListener("click", async () => {
   try {
     const info = await api("/api/server-info");
-    const params = new URLSearchParams({ host: info.host, port: info.port, token: info.token });
+    const params = new URLSearchParams({ host: info.host, port: info.port, token: info.token,
+                                         tls_port: info.tls_port, ca: info.ca });
     window.open("/configurar.html#" + params.toString(), "_blank", "noopener");
   } catch (err) { toast(err.message, true); }
 });
