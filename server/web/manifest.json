@@ -1,6 +1,6 @@
 {
-  "name": "Assistente ESP32",
-  "short_name": "Assistente",
+  "name": "Jorge — assistente de voz",
+  "short_name": "Jorge",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0f1115",

@@ -36,7 +36,8 @@ async function api(path, opts = {}) {
     headers["Content-Type"] = "application/json";
   }
   const res = await fetch(path, { ...opts, headers, body });
-  if (res.status === 401) { logout(); throw new Error("Sessão expirada"); }
+  if (res.status === 401 && !path.startsWith("/api/auth/")) { showLogin(); throw new Error("Faça login"); }
+  if (res.status === 403) { showFirstLogin(); throw new Error("Troque a senha padrão"); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || "Erro " + res.status);
   return data;
@@ -47,29 +48,61 @@ function fmtDate(iso) {
 }
 
 // ---------------- login ----------------
-async function tryLogin(token) {
-  state.token = token;
-  try {
-    await api("/api/login", { method: "POST" });
-    store("token", token);
-    $("#login").classList.add("hidden");
-    $("#app").classList.remove("hidden");
-    start();
-    return true;
-  } catch (e) {
-    state.token = "";
-    return false;
-  }
+let started = false;
+function showOnly(id) {
+  ["#login", "#first-login", "#app"].forEach((sel) => $(sel).classList.toggle("hidden", sel !== id));
 }
-function logout() {
+function showLogin() {
+  state.token = "";
   store("token");
-  location.reload();
+  showOnly("#login");
+  setTimeout(() => $("#login-user").focus(), 50);
+}
+function showFirstLogin() {
+  showOnly("#first-login");
+  setTimeout(() => $("#first-new").focus(), 50);
+}
+function enterApp() {
+  showOnly("#app");
+  if (!started) { started = true; start(); }
+}
+async function checkSession() {
+  try {
+    const me = await api("/api/auth/me");
+    state.username = me.username;
+    me.must_change ? showFirstLogin() : enterApp();
+  } catch (_) { showLogin(); }
 }
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const ok = await tryLogin($("#login-token").value.trim());
-  if (!ok) $("#login-error").textContent = "Token inválido.";
+  $("#login-error").textContent = "";
+  try {
+    const r = await api("/api/auth/login", { method: "POST", body: {
+      username: $("#login-user").value.trim(), password: $("#login-pass").value } });
+    state.token = r.token;
+    store("token", r.token);
+    $("#login-pass").value = "";
+    state.username = r.username;
+    $("#first-user").value = r.username;
+    r.must_change ? showFirstLogin() : enterApp();
+  } catch (err) { $("#login-error").textContent = err.message; }
 });
+$("#first-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#first-error").textContent = "";
+  if ($("#first-new").value !== $("#first-confirm").value) { $("#first-error").textContent = "As senhas não são iguais."; return; }
+  try {
+    await api("/api/auth/password", { method: "POST", body: {
+      current: "alexaclone", new: $("#first-new").value, username: $("#first-user").value.trim() } });
+    $("#first-new").value = $("#first-confirm").value = "";
+    toast("Senha criada. Bem-vindo!");
+    enterApp();
+  } catch (err) { $("#first-error").textContent = err.message; }
+});
+async function logout() {
+  try { await api("/api/auth/logout", { method: "POST" }); } catch (_) {}
+  showLogin();
+}
 $("#logout").addEventListener("click", logout);
 
 // ---------------- abas ----------------
@@ -714,8 +747,12 @@ function collectSettings() {
 }
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  try { fillSettings(await api("/api/settings", { method: "PUT", body: collectSettings() })); toast("Ajustes salvos"); refreshStatus(); }
-  catch (err) { toast(err.message, true); }
+  try {
+    const saved = await api("/api/settings", { method: "PUT", body: collectSettings() });
+    fillSettings(saved);
+    toast(saved._applied_to ? `Salvo e aplicado em ${saved._applied_to} aparelho(s) na hora` : "Ajustes salvos");
+    refreshStatus();
+  } catch (err) { toast(err.message, true); }
 });
 $("#llm-test").addEventListener("click", async () => {
   try {
@@ -738,11 +775,30 @@ $("#gcal-test").addEventListener("click", async () => {
     toast("Conectado à agenda: " + r.calendar);
   } catch (err) { toast(err.message, true); }
 });
+$("#password-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("#acc-new").value !== $("#acc-confirm").value) return toast("As senhas novas não são iguais", true);
+  try {
+    await api("/api/auth/password", { method: "POST", body: {
+      current: $("#acc-current").value, new: $("#acc-new").value, username: $("#acc-user").value.trim() || null } });
+    e.target.reset();
+    $("#acc-user").value = state.username || "";
+    toast("Senha trocada. As outras sessões foram desconectadas.");
+  } catch (err) { toast(err.message, true); }
+});
+
+$("#ble-setup").addEventListener("click", async () => {
+  try {
+    const info = await api("/api/server-info");
+    const params = new URLSearchParams({ host: info.host, port: info.port, token: info.token });
+    window.open("/configurar.html#" + params.toString(), "_blank", "noopener");
+  } catch (err) { toast(err.message, true); }
+});
+
 async function rotate(name) {
   if (!confirm(`Gerar um ${name} novo? O antigo para de funcionar.`)) return;
   try {
     const r = await api("/api/tokens/rotate", { method: "POST", body: { name } });
-    if (name === "ADMIN_TOKEN") { state.token = r.token; store("token", r.token); }
     $("#token-out").innerHTML = `Novo ${esc(name)}: <code>${esc(r.token)}</code> (guarde agora; também está no server/.env)`;
   } catch (err) { toast(err.message, true); }
 }
@@ -757,8 +813,7 @@ $("#clear-history").addEventListener("click", async () => {
 
 // ---------------- início ----------------
 function start() {
-  $("#hint-ip").textContent = location.hostname === "localhost" ? "IP deste PC (veja no terminal)" : location.hostname;
-  $("#hint-port").textContent = location.protocol === "https:" ? "8000" : location.port || "80";
+  $("#acc-user").value = state.username || "";
   loadChat().catch(() => {});
   api("/api/settings").then((st) => { fillSettings(st); renderHome(); }).catch(() => {});
   refreshStatus();
@@ -769,6 +824,6 @@ function start() {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 (async () => {
-  const saved = load("token");
-  if (!saved || !(await tryLogin(saved))) $("#login").classList.remove("hidden");
+  state.token = load("token");
+  if (state.token) checkSession(); else showLogin();
 })();

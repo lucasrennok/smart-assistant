@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1115">
-  <title>Assistente ESP32</title>
+  <title>Jorge</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -15,13 +15,31 @@
   <section id="login" class="login hidden">
     <div class="login-card">
       <div class="orb small"></div>
-      <h1>Assistente ESP32</h1>
-      <p>Cole o <b>ADMIN_TOKEN</b> que aparece no terminal do servidor.</p>
+      <h1>Jorge</h1>
+      <p>Entre para configurar o seu assistente.</p>
       <form id="login-form">
-        <input id="login-token" type="password" placeholder="ADMIN_TOKEN" autocomplete="current-password" required>
+        <input id="login-user" placeholder="Usuário" autocomplete="username" autocapitalize="none" required>
+        <input id="login-pass" type="password" placeholder="Senha" autocomplete="current-password" required>
         <button class="btn primary" type="submit">Entrar</button>
       </form>
+      <p class="hint">Primeiro acesso: usuário <b>admin</b> e senha <b>alexaclone</b>.</p>
       <p id="login-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- Troca de senha obrigatória -->
+  <section id="first-login" class="login hidden">
+    <div class="login-card">
+      <div class="orb small"></div>
+      <h1>Crie sua senha</h1>
+      <p>Por segurança, troque a senha padrão antes de continuar.</p>
+      <form id="first-form">
+        <input id="first-user" placeholder="Usuário" autocomplete="username" autocapitalize="none" value="admin" required>
+        <input id="first-new" type="password" placeholder="Nova senha (mín. 8 caracteres)" autocomplete="new-password" minlength="8" required>
+        <input id="first-confirm" type="password" placeholder="Repita a nova senha" autocomplete="new-password" minlength="8" required>
+        <button class="btn primary" type="submit">Salvar e entrar</button>
+      </form>
+      <p id="first-error" class="error"></p>
     </div>
   </section>
 
@@ -143,13 +161,13 @@
           <p id="fw-info" class="hint"></p>
         </div>
         <div class="card muted-card">
-          <h3>Conectar um ESP32 novo</h3>
+          <h3>Conectar um Jorge novo (Bluetooth)</h3>
           <ol>
-            <li>Grave o firmware (pasta <code>firmware</code>) no ESP32.</li>
-            <li>No celular, conecte na rede Wi-Fi <b>Assistente-XXXX</b> (senha <code>assistente</code>).</li>
-            <li>Escolha sua rede Wi-Fi e preencha: servidor <b id="hint-ip">IP deste PC</b>, porta <b id="hint-port">8000</b> e o <b>DEVICE_TOKEN</b>.</li>
-            <li>Ele aparece aqui sozinho quando conectar.</li>
+            <li>Ligue o ESP32. Sem Wi-Fi, ele liga o Bluetooth sozinho e aparece como <b>Jorge-XXXX</b>.</li>
+            <li>Clique no botão abaixo (Chrome ou Edge, num PC/celular com Bluetooth), escolha o Jorge, a rede Wi-Fi e digite a senha.</li>
+            <li>O endereço do servidor e o DEVICE_TOKEN já vão preenchidos. Quando conectar no Wi-Fi, o Bluetooth desliga.</li>
           </ol>
+          <button id="ble-setup" type="button" class="btn primary">📶 Configurar por Bluetooth</button>
         </div>
       </section>
 
@@ -160,7 +178,7 @@
           <div class="card form-grid">
             <h3 class="wide">Assistente</h3>
             <label>Nome <input name="assistant_name"></label>
-            <label>Palavra de ativação <input name="wake_phrase" placeholder="computador"></label>
+            <label>Palavra de ativação <input name="wake_phrase" placeholder="jorge"></label>
             <label class="wide">Personalidade <textarea name="personality" rows="2"></textarea></label>
             <label>Fuso horário <input name="timezone"></label>
           </div>
@@ -308,11 +326,24 @@
         </form>
 
         <div class="card form-grid">
+          <h3 class="wide">Conta</h3>
+          <form id="password-form" class="form-grid wide">
+            <label>Usuário <input id="acc-user" autocomplete="username" autocapitalize="none"></label>
+            <label>Senha atual <input id="acc-current" type="password" autocomplete="current-password" required></label>
+            <label>Nova senha <input id="acc-new" type="password" autocomplete="new-password" minlength="8" required></label>
+            <label>Repita a nova senha <input id="acc-confirm" type="password" autocomplete="new-password" minlength="8" required></label>
+            <button class="btn wide" type="submit">Trocar senha</button>
+          </form>
+          <p class="hint wide">Esqueceu a senha? Fale “Jorge, resetar resetar resetar” e confirme com “sim”: os ajustes e o login
+            voltam ao padrão de fábrica (admin / alexaclone).</p>
+        </div>
+
+        <div class="card form-grid">
           <h3 class="wide">Segurança</h3>
-          <p class="hint wide">Depois de 5 tokens errados, o IP fica bloqueado por 10 minutos. Troque um token se ele vazou:
-            o do aparelho é entregue automaticamente aos ESP32 conectados (e aos que conectarem com o antigo até o servidor reiniciar).</p>
-          <button id="rotate-admin" type="button" class="btn">Trocar ADMIN_TOKEN</button>
+          <p class="hint wide">Depois de 5 senhas ou tokens errados, o IP fica bloqueado por 10 minutos. O DEVICE_TOKEN é a senha dos
+            ESP32: se trocar, ele é entregue automaticamente aos aparelhos conectados. O token de API só serve para scripts.</p>
           <button id="rotate-device" type="button" class="btn">Trocar DEVICE_TOKEN</button>
+          <button id="rotate-admin" type="button" class="btn">Trocar token de API</button>
           <p id="token-out" class="hint wide"></p>
         </div>
 
