@@ -24,6 +24,10 @@ flowchart LR
         INT & LLM --> LST[lists.py]
         INT & LLM --> WTH[weather.py]
         INT & LLM --> MUS[music.py]
+        INT & LLM --> HOME[home.py]
+        INT & LLM --> NOTES[notes.py]
+        BRAIN --> ROUT[routines.py]
+        TG[telegram_bot.py] --> BRAIN
         BRAIN --> TTS[texto → voz<br/>Edge TTS]
         SCH[agendador<br/>main.py] --> AG & CAL
         API[API REST<br/>/api/*] --> BRAIN
@@ -39,6 +43,9 @@ flowchart LR
     WTH -.-> METEO[(Open-Meteo)]
     MUS -.-> YT[(pasta local, rádios,<br/>YouTube via yt-dlp)]
     TTS -.-> EDGE[(Microsoft Edge TTS)]
+    TTS -.-> PIPER[(Piper offline)]
+    HOME -.-> LAMP[(Tasmota / HTTP /<br/>Home Assistant / MQTT)]
+    TG -.-> TELEGRAM[(Telegram)]
 ```
 
 ## Um pedido de voz
@@ -87,6 +94,25 @@ sequenceDiagram
     S->>E: fala o resumo
 ```
 
+## Despertador sem servidor
+
+```mermaid
+sequenceDiagram
+    participant S as Servidor
+    participant E as ESP32
+    S->>E: {"type":"alarms","now":...,"items":[{"id","at" (UTC)}]}
+    E->>E: guarda na NVS, acerta o relógio (NTP ou "now")
+    Note over S,E: o PC desliga ou a rede cai
+    E->>E: chegou "at" e o servidor não mandou o alarme em 20 s
+    E->>E: toca sozinho (volume do despertador)
+```
+
+O servidor reenvia a lista sempre que um alarme muda (a cada 5 s ele compara). Alarmes que passaram há mais de 10 minutos (aparelho estava desligado) não tocam atrasados.
+
+## Conversa contínua
+
+Se a resposta termina com "?", o servidor volta a ouvir por 4 segundos sem precisar da palavra de ativação. Se ninguém falar, volta a esperar em silêncio.
+
 ## Música
 
 1. `music.resolve()` procura na pasta `server/musicas`, depois nas rádios cadastradas e por fim no YouTube (yt-dlp).
@@ -109,6 +135,10 @@ sequenceDiagram
 | servidor → ESP32 | `{"type":"audio_start","rate":16000\|24000}` + binário + `{"type":"audio_end"}` | fala ou música |
 | servidor → ESP32 | `{"type":"alarm","id":N,"label":...}` / `{"type":"alarm_stop"}` | tocar / parar alarme |
 | servidor → ESP32 | `{"type":"beep","kind":"ok\|error"}`, `{"type":"no_speech"}` | sinais sonoros |
+| servidor → ESP32 | `{"type":"alarms","now":T,"items":[...]}` | próximos alarmes para tocar sem o servidor |
+| servidor → ESP32 | `{"type":"set_token","token":...}` | token trocado no painel |
+| servidor → ESP32 | `{"type":"ota","url":...}` | baixar e gravar firmware novo |
+| ESP32 → servidor | `{"type":"ota_result","ok":false,"error":...}` | só chega se a atualização falhar |
 
 ## Dados (SQLite em `server/data/assistente.db`)
 
@@ -120,4 +150,5 @@ sequenceDiagram
 | `lists`, `list_items` | listas de compras, afazeres e outras |
 | `devices` | ajustes de cada ESP32 |
 | `history` | conversas |
-| `state` | cronômetro, lembretes já avisados, último resumo diário |
+| `notes` | notas rápidas |
+| `state` | cronômetro, lembretes já avisados, último resumo diário, rotinas já executadas |
