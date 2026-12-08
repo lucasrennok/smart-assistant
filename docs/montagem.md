@@ -69,7 +69,7 @@ Todos os pinos podem ser trocados em `firmware/include/config.h`. Evite GPIO 6�
 
 1. Grave o firmware (README, seção Firmware).
 2. Abra o Serial Monitor (115200). Deve aparecer `[boot] Assistente ESP32 ... id esp32-xxxxxx`.
-3. Faça a configuração pelo celular (rede **Assistente-XXXX**, senha `assistente`).
+3. Sem Wi-Fi configurado ele liga o Bluetooth (três bipes subindo; aparece como **Jorge-XXXX**). Configure pelo painel em **Aparelhos → Configurar por Bluetooth** (detalhes no README).
 4. Com o servidor rodando, o aparelho aparece em **Aparelhos** no painel e o LED da placa para de piscar.
 
 Se ele não conectar: confira o IP do PC, a porta 8000, o DEVICE_TOKEN e se o firewall do Windows liberou o Python.
@@ -80,7 +80,7 @@ Se ele não conectar: confira o IP do PC, a porta 8000, o DEVICE_TOKEN e se o fi
 2. Ligue o MAX98357A: VIN → VIN, GND → GND, BCLK → 26, LRC → 27, DIN → 22.
 3. Solde/encaixe o capacitor entre VIN (+, perna longa) e GND (−) bem perto do amplificador.
 4. Ligue o alto-falante nos bornes + e −.
-5. Ligue o USB: ao conectar no servidor, ele toca **dois bipes**. No painel, botão **Bipe** também testa.
+5. Ligue o USB: ao ligar o Bluetooth ele toca três bipes e, ao conectar no servidor, **dois bipes**. No painel, botão **Bipe** também testa.
 
 Sem som? Confira BCLK/LRC invertidos e se o VIN está mesmo no 5 V (no pino VIN, não no 3V3).
 
@@ -88,7 +88,7 @@ Sem som? Confira BCLK/LRC invertidos e se o VIN está mesmo no 5 V (no pino VIN,
 
 1. Desligue o USB.
 2. Ligue o INMP441: VDD → **3V3** (nunca 5 V), GND → GND, L/R → GND, SCK → 33, WS → 25, SD → 32.
-3. Ligue o USB, aperte o botão BOOT e fale: o LED acende enquanto ouve e a frase aparece no painel (Aparelhos → Último pedido).
+3. Ligue o USB e fale "Jorge" (ou aperte o botão): o LED acende enquanto ouve e a frase aparece no painel (Aparelhos → Último pedido).
 
 Ele não entende nada?
 - Aumente o **ganho do microfone** do aparelho no painel (24 a 32).
@@ -147,7 +147,9 @@ Dicas:
 
 | Sintoma | Causa provável |
 |---|---|
+| LED piscando duas vezes seguidas | Bluetooth ligado esperando configuração (sem Wi-Fi conhecido) |
 | LED piscando curtinho sem parar | sem Wi-Fi ou sem servidor: confira IP/porta/token e firewall |
+| Navegador não acha o Jorge-XXXX | use Chrome/Edge, página em https ou localhost, Bluetooth do PC/celular ligado; segure o botão 3 s para ligar o Bluetooth |
 | Reinicia quando fala alto | fonte fraca ou falta o capacitor no amplificador |
 | Chiado ou zumbido | fios do mic longos, GND ruim, mic perto do alto-falante |
 | Microfone sempre mudo | canal L/R: troque `MIC_CHANNEL_FMT` ou ligue L/R no GND |

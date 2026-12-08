@@ -48,6 +48,32 @@ flowchart LR
     TG -.-> TELEGRAM[(Telegram)]
 ```
 
+## Primeira configuração pelo Bluetooth
+
+```mermaid
+sequenceDiagram
+    participant P as Página configurar.html (Chrome/Edge)
+    participant E as ESP32 (Jorge-XXXX)
+    participant S as Servidor
+    E->>E: boot sem Wi-Fi conhecido → liga o BLE
+    P->>E: conecta (Web Bluetooth) e lê o estado
+    P->>E: {"cmd":"scan"}
+    E-->>P: {"st":"scan","nets":[...]}
+    P->>E: {"cmd":"wifi","ssid","pass","host","port","token"}
+    E->>E: salva na NVS e conecta no Wi-Fi
+    E-->>P: {"st":"ok","ip":...}
+    E->>E: desliga o Bluetooth (4 s depois)
+    E->>S: WebSocket com o DEVICE_TOKEN
+```
+
+Serviço BLE `6a6f7267-6500-4c0a-9e5f-000000000001`: característica `...0002` (escrita, comandos em JSON) e `...0003` (leitura + aviso, estado em JSON). O ESP32 só avisa que o estado mudou; a página lê o valor completo (até 512 bytes).
+
+O Bluetooth volta a ligar só se o Wi-Fi sumir por 3 minutos e a rede não aparecer na busca (o ESP32 reinicia guardando a hora na memória RTC), ou se o botão for segurado por 3 segundos.
+
+## Login do painel
+
+Usuário e senha (padrão `admin` / `alexaclone`, troca obrigatória no primeiro acesso). Senha com PBKDF2-SHA256; sessão com token aleatório (no banco fica só o SHA-256 dele). Enquanto a senha padrão não for trocada, a API responde 403 para tudo, menos a troca de senha.
+
 ## Um pedido de voz
 
 ```mermaid
@@ -57,7 +83,7 @@ sequenceDiagram
     participant S as Servidor
     participant I as IA / serviços
 
-    U->>E: aperta o botão (ou diz "computador")
+    U->>E: diz "Jorge" (ou aperta o botão)
     E->>S: {"type":"button"}  (ou áudio contínuo → Vosk detecta a palavra)
     S->>E: state = listening
     E->>U: bipe, LED aceso
@@ -152,3 +178,4 @@ Se a resposta termina com "?", o servidor volta a ouvir por 4 segundos sem preci
 | `history` | conversas |
 | `notes` | notas rápidas |
 | `state` | cronômetro, lembretes já avisados, último resumo diário, rotinas já executadas |
+| `users`, `sessions` | login do painel |
