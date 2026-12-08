@@ -16,10 +16,10 @@ SECRET_KEYS = {"llm_api_key", "stt_api_key", "gcal_service_account", "telegram_t
 MASK = "••••••••"
 
 DEFAULT_SETTINGS = {
-    "assistant_name": "Computador",
-    "wake_phrase": "computador",
+    "assistant_name": "Jorge",
+    "wake_phrase": "jorge",
     "timezone": "America/Sao_Paulo",
-    "personality": "Seja simpática, direta e bem-humorada.",
+    "personality": "Seja simpático, direto e bem-humorado.",
     # Reconhecimento de voz: "vosk" (offline) ou "api" (Whisper compatível com OpenAI, ex.: Groq)
     "stt_engine": "vosk",
     "vosk_model_path": "models/vosk-model-small-pt-0.3",
@@ -33,7 +33,7 @@ DEFAULT_SETTINGS = {
     "web_search": True,
     # Voz
     "tts_engine": "auto",             # edge | piper | auto (Edge e, sem internet, Piper)
-    "tts_voice": "pt-BR-FranciscaNeural",
+    "tts_voice": "pt-BR-AntonioNeural",
     "tts_rate": "+0%",
     "piper_model_path": "models/piper/pt_BR-faber-medium.onnx",
     # Detecção de fim de fala
@@ -43,7 +43,7 @@ DEFAULT_SETTINGS = {
     "follow_up": True,                # volta a ouvir quando a resposta termina em pergunta
     # Padrões para dispositivos novos
     "default_volume": 70,
-    "default_mode": "button",
+    "default_mode": "wake",
     # Clima (Open-Meteo, grátis e sem chave)
     "weather_city": "Campinas",
     "weather_country": "BR",
@@ -256,6 +256,14 @@ def list_devices():
 
 def delete_device(device_id: str):
     execute("DELETE FROM devices WHERE id = ?", (device_id,))
+
+
+def factory_reset_settings():
+    """Apaga todos os ajustes e os ajustes de cada aparelho (volta aos padrões de fábrica).
+    Alarmes, listas, notas, agenda e histórico são dados do usuário e ficam."""
+    execute("DELETE FROM settings")
+    execute("DELETE FROM devices")
+    execute("DELETE FROM state WHERE key IN ('routines_ran', 'last_briefing')")
 
 
 # ---------------- histórico ----------------
