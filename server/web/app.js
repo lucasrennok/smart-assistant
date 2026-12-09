@@ -174,7 +174,7 @@ registerProcessor("grab", Grab);`;
 
 async function startMic() {
   if (!window.isSecureContext) {
-    $("#mic-hint").textContent = "O microfone do navegador só funciona em HTTPS ou localhost. Use o texto, ou rode scripts/gerar_certificado.py e abra pela porta 8443.";
+    $("#mic-hint").textContent = "O microfone do navegador só funciona em HTTPS ou localhost. Use o texto, ou abra o painel pelo https:// (veja /instalar-ca.html).";
     return;
   }
   try {
@@ -475,6 +475,30 @@ $("#lists").addEventListener("click", async (e) => {
 
 // ---------------- aparelhos ----------------
 const STATE_NAMES = { idle: "esperando", listening: "ouvindo", thinking: "pensando", speaking: "falando", music: "tocando música", paused: "música pausada" };
+function fmtUptime(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}min` : `${m}min`;
+}
+
+function signalText(rssi) {
+  if (rssi >= -60) return "ótimo";
+  if (rssi >= -70) return "bom";
+  if (rssi >= -80) return "ok";
+  return "fraco";
+}
+
+function healthHtml(d) {
+  const h = d.health;
+  if (!h) return `<div class="hint">Saúde: esperando o primeiro relatório…</div>`;
+  const parts = [];
+  if (h.heap != null) parts.push(`memória livre ${Math.round(h.heap / 1024)} KB`);
+  if (h.rssi != null) parts.push(`Wi-Fi ${signalText(h.rssi)} (${h.rssi} dBm)`);
+  if (h.uptime != null) parts.push(`ligado há ${fmtUptime(h.uptime)}`);
+  if (h.alarms != null) parts.push(`${h.alarms} alarme(s) guardado(s) no aparelho`);
+  const warns = (d.warnings || []).map((w) => `<span class="pill warn">⚠ ${esc(w)}</span>`).join(" ");
+  return `<div class="health"><div class="hint">❤ ${esc(parts.join(" · "))}</div>${warns ? `<div class="health-warn">${warns}</div>` : ""}</div>`;
+}
+
 let devicesEditing = false;
 function renderDevices() {
   if (devicesEditing) return;
@@ -492,6 +516,7 @@ function renderDevices() {
       ${d.music ? `<div class="now-playing">♪ ${esc(d.music)}</div>` : ""}
       ${d.ota ? `<div class="hint">Firmware: ${esc(d.ota)}</div>` : ""}
       ${d.night ? `<div class="hint">🌙 modo noite ativo</div>` : ""}
+      ${d.online ? healthHtml(d) : ""}
       ${d.online ? `<div class="music-row">
         <input data-music-q placeholder="Música, artista ou rádio (vazio = sua pasta)">
         <button class="btn small" data-music="play">▶ Tocar</button>
@@ -716,6 +741,7 @@ function toggleSttFields() {
 }
 async function loadSettings() {
   fillSettings(await api("/api/settings"));
+  loadLocalBackups();
   api("/api/integrations").then((i) => {
     const t = i.telegram;
     $("#telegram-status").textContent = t.ok ? `Conectado como @${t.bot}.` : t.error ? `Telegram: ${t.error}` : "Telegram desligado (sem token).";
@@ -803,6 +829,66 @@ async function rotate(name) {
     $("#token-out").innerHTML = `Novo ${esc(name)}: <code>${esc(r.token)}</code> (guarde agora; também está no server/.env)`;
   } catch (err) { toast(err.message, true); }
 }
+// ---- backup ----
+function restoredText(r) {
+  const n = r.restored || {};
+  return `Restaurado: ${n.settings || 0} ajustes, ${n.secrets || 0} chaves, ${n.devices || 0} aparelhos, ${n.alarms || 0} alarmes, ` +
+    `${n.events || 0} compromissos, ${n.lists || 0} listas e ${n.notes || 0} notas.`;
+}
+
+async function loadLocalBackups() {
+  try {
+    const items = await api("/api/backup/local");
+    $("#backup-local").innerHTML = items.length ? items.map((b) => `
+      <div class="row-between"><span>${esc(new Date(b.created).toLocaleString("pt-BR"))}</span>
+        <button class="btn small" data-restore-local="${esc(b.name)}">Restaurar</button></div>`).join("") : "Nenhum.";
+  } catch (e) { $("#backup-local").textContent = e.message; }
+}
+
+$("#backup-export").addEventListener("click", async () => {
+  const password = $("#backup-pass").value;
+  try {
+    const doc = await api("/api/backup/export", { method: "POST", body: { password: password || null } });
+    const blob = new Blob([JSON.stringify(doc, null, 1)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `jorge-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    $("#backup-out").textContent = password ? "Backup baixado com as chaves cifradas. Guarde a senha: sem ela as chaves não voltam."
+      : "Backup baixado (sem chaves de API e tokens).";
+  } catch (e) { toast(e.message, true); }
+});
+
+$("#backup-file").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) { toast("Arquivo grande demais", true); return; }
+  let doc;
+  try { doc = JSON.parse(await file.text()); } catch { toast("Arquivo de backup ilegível", true); return; }
+  if (!confirm("Restaurar este backup? Os ajustes, alarmes, listas e notas atuais serão substituídos.")) return;
+  let password = $("#backup-pass").value || null;
+  if (doc && doc.secrets && !password) password = prompt("Este backup tem chaves cifradas. Senha do backup:") || null;
+  try {
+    const r = await api("/api/backup/restore", { method: "POST", body: { backup: doc, password } });
+    $("#backup-out").textContent = restoredText(r);
+    toast("Backup restaurado");
+    loadSettings();
+  } catch (e) { toast(e.message, true); }
+});
+
+$("#backup-local").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-restore-local]");
+  if (!btn || !confirm("Voltar para este backup automático? Os dados atuais serão substituídos.")) return;
+  try {
+    const r = await api(`/api/backup/local/${encodeURIComponent(btn.dataset.restoreLocal)}/restore`, { method: "POST" });
+    $("#backup-out").textContent = restoredText(r);
+    toast("Backup restaurado");
+    loadSettings();
+  } catch (e) { toast(e.message, true); }
+});
+
 $("#rotate-admin").addEventListener("click", () => rotate("ADMIN_TOKEN"));
 $("#rotate-device").addEventListener("click", () => rotate("DEVICE_TOKEN"));
 

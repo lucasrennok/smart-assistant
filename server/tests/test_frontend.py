@@ -151,3 +151,45 @@ def test_bluetooth_page_removes_token_from_address_bar(page, server):
     assert env.DEVICE_TOKEN not in page.url  # some da barra e do histórico
     # Chromium de teste não tem Bluetooth: a página avisa em vez de quebrar
     assert page.is_visible("#unsupported") and page.errors == []
+
+
+def test_backup_download_and_restore_in_panel(page, server, tmp_path):
+    db.update_settings({"weather_city": "Natal"})
+    first_access(page, server)
+    page.click(".tab[data-tab='settings']")
+    page.fill("#backup-pass", "senha-do-backup-1")
+    with page.expect_download() as info:
+        page.click("#backup-export")
+    path = tmp_path / "backup.json"
+    info.value.save_as(path)
+    assert "Natal" in path.read_text(encoding="utf-8")
+    db.update_settings({"weather_city": "Recife"})
+    page.on("dialog", lambda d: d.accept())
+    page.set_input_files("#backup-file", str(path))
+    page.wait_for_selector("#backup-out:has-text('Restaurado')")
+    assert db.get_setting("weather_city") == "Natal"
+    assert page.errors == []
+
+
+def test_device_health_shown_with_warnings(page, server):
+    import asyncio
+    from app import devices
+    from tests.conftest import make_device
+
+    async def connect():
+        dev, _ = make_device("esp-saude")
+        await dev.on_message({"type": "health", "heap": 20_000, "rssi": -85, "uptime": 7200,
+                              "last_error": "<b>falhou</b>"})
+    worker = threading.Thread(target=lambda: asyncio.run(connect()))  # o Playwright já usa um loop nesta thread
+    worker.start()
+    worker.join()
+    try:
+        first_access(page, server)
+        page.click(".tab[data-tab='devices']")
+        page.wait_for_selector(".device .health")
+        text = page.inner_text(".device .health")
+        assert "20 KB" in text and "fraco" in text and "2h" in text
+        assert "pouca memória livre" in text and "<b>falhou</b>" in text  # erro aparece como texto
+        assert page.query_selector(".device .health b") is None
+    finally:
+        devices.DEVICES.pop("esp-saude", None)

@@ -207,3 +207,8 @@ input[type=range] { padding: 0; accent-color: var(--accent); }
 .home-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .home-item span { flex: 1; min-width: 0; }
 .ask-row .btn { white-space: nowrap; }
+
+.health-warn { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.health-warn .pill { white-space: normal; }
+.file-btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+#backup-local .row-between { padding: 4px 0; }

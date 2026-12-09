@@ -347,6 +347,21 @@
           <p id="token-out" class="hint wide"></p>
         </div>
 
+        <div class="card form-grid">
+          <h3 class="wide">Backup</h3>
+          <p class="hint wide">Guarda ajustes, aparelhos, alarmes, agenda local, listas e notas num arquivo. Com senha, as chaves de API
+            e tokens vão junto, cifrados (AES-256): sem a senha ninguém lê, e um arquivo alterado não é aceito. Sem senha, o
+            backup sai sem eles. O login do painel e os tokens dos ESP32 não mudam ao restaurar.</p>
+          <label class="wide">Senha do backup (opcional, mínimo 8) <input id="backup-pass" type="password" autocomplete="new-password"></label>
+          <button id="backup-export" type="button" class="btn">⬇ Baixar backup</button>
+          <label class="btn ghost file-btn">⬆ Restaurar de um arquivo… <input id="backup-file" type="file" accept=".json,application/json" hidden></label>
+          <div class="wide">
+            <b>Backups automáticos</b> <span class="hint">(feitos antes de cada reset de fábrica)</span>
+            <div id="backup-local" class="hint">Nenhum.</div>
+          </div>
+          <p id="backup-out" class="hint wide"></p>
+        </div>
+
         <div class="card">
           <div class="row-between"><h3>Histórico</h3><button id="clear-history" class="btn ghost small">Limpar</button></div>
           <div id="history" class="history"></div>
