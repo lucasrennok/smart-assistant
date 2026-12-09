@@ -161,6 +161,36 @@ void test_chunks_restart_when_total_changes() {
   TEST_ASSERT_EQUAL_STRING("NEW", a.result().c_str());
 }
 
+// ---------------------------------------------------------------- confirmação física
+
+void test_confirm_pending_confirmed_expired() {
+  TEST_ASSERT_TRUE(confirmState(1000, 61000, false) == ConfirmState::Pending);
+  TEST_ASSERT_TRUE(confirmState(1000, 61000, true) == ConfirmState::Confirmed);
+  TEST_ASSERT_TRUE(confirmState(61000, 61000, false) == ConfirmState::Expired);
+  TEST_ASSERT_TRUE(confirmState(70000, 61000, true) == ConfirmState::Confirmed);  // apertou: vale
+}
+
+void test_confirm_survives_millis_wraparound() {
+  uint32_t start = 0xFFFFFFFFu - 5000;             // millis() perto de dar a volta (49 dias ligado)
+  uint32_t deadline = start + 60000u;              // dá a volta e vira um número pequeno
+  TEST_ASSERT_TRUE(deadline < start);
+  TEST_ASSERT_TRUE(confirmState(start + 1000u, deadline, false) == ConfirmState::Pending);
+  TEST_ASSERT_TRUE(confirmState(start + 60001u, deadline, false) == ConfirmState::Expired);
+}
+
+// ---------------------------------------------------------------- saúde
+
+void test_reset_reasons() {
+  TEST_ASSERT_EQUAL_STRING("ligado na energia", resetReasonText(1));
+  TEST_ASSERT_EQUAL_STRING("travamento (panic)", resetReasonText(4));
+  TEST_ASSERT_EQUAL_STRING("queda de energia (brownout)", resetReasonText(9));
+  TEST_ASSERT_EQUAL_STRING("desconhecido", resetReasonText(99));
+  TEST_ASSERT_TRUE(unexpectedReset(4));
+  TEST_ASSERT_TRUE(unexpectedReset(9));
+  TEST_ASSERT_FALSE(unexpectedReset(1));
+  TEST_ASSERT_FALSE(unexpectedReset(3));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_clock_valid);
@@ -183,5 +213,8 @@ int main(int, char**) {
   RUN_TEST(test_chunks_in_order_and_out_of_order);
   RUN_TEST(test_chunks_reject_bad_indexes_and_duplicates);
   RUN_TEST(test_chunks_restart_when_total_changes);
+  RUN_TEST(test_confirm_pending_confirmed_expired);
+  RUN_TEST(test_confirm_survives_millis_wraparound);
+  RUN_TEST(test_reset_reasons);
   return UNITY_END();
 }
