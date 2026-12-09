@@ -8,7 +8,8 @@
   <!--
     Página independente (sem servidor) para configurar o Wi-Fi do Jorge pelo Bluetooth.
     Funciona no Chrome/Edge (Android, Windows, macOS, ChromeOS). No iPhone use o app "Bluefy".
-    Precisa de HTTPS ou localhost: abra pelo servidor (http://localhost:8000/configurar.html)
+    Precisa de HTTPS ou localhost: no PC, http://localhost:8000/configurar.html; no celular,
+    https://IP-DO-PC:8443/configurar.html (instale antes o certificado em http://IP-DO-PC:8000/instalar-ca.html),
     ou publique a pasta docs no GitHub Pages.
   -->
   <style>
@@ -55,12 +56,14 @@
 
   <div id="unsupported" class="card hidden">
     <div class="msg err">Este navegador não tem Bluetooth para sites. Use o <b>Chrome</b> ou o <b>Edge</b> (Android, Windows, macOS).
-      No iPhone, abra esta página no app <b>Bluefy</b>. A página também precisa estar em <b>https://</b> ou <b>localhost</b>.</div>
+      No iPhone, abra esta página no app <b>Bluefy</b>. A página também precisa estar em <b>https://</b> ou <b>localhost</b>: no celular, use
+      <b>https://IP-DO-PC:8443/configurar.html</b> depois de instalar o certificado (<b>http://IP-DO-PC:8000/instalar-ca.html</b>).</div>
   </div>
 
   <section id="s-connect" class="card">
     <div class="step">Passo 1</div>
-    <p>Ligue o ESP32. Sem Wi-Fi conhecido por perto, ele liga o Bluetooth e aparece como <b>Jorge-XXXX</b>.</p>
+    <p>Ligue o ESP32. Sem Wi-Fi conhecido por perto, ele liga o Bluetooth e aparece como <b>Jorge-XXXX</b>.
+      No fim, você vai precisar <b>apertar o botão do Jorge</b> para confirmar.</p>
     <button id="btn-connect" class="primary">Procurar o Jorge</button>
     <div id="connect-msg"></div>
   </section>
@@ -240,10 +243,14 @@ $("#btn-send").addEventListener("click", async () => {
         if (st.st === "ca_fail") throw new Error("O Jorge recusou o certificado.");
       }
     }
-    msg("#send-msg", "Conectando o Jorge no Wi-Fi… (até 20 segundos)");
-    const result = waitFor(["ok", "fail"], 40000);
+    const first = waitFor(["confirm", "ok", "fail"], 15000);
     await send(cfg);
-    const st = await result;
+    let st = await first;
+    if (st.st === "confirm") {
+      // segurança: só quem está com o Jorge na mão consegue confirmar
+      msg("#send-msg", `👆 <b>Aperte o botão do Jorge</b> para confirmar (o LED está piscando rápido). Você tem ${st.s || 60} segundos.`);
+      st = await waitFor(["ok", "fail"], ((st.s || 60) + 35) * 1000);
+    }
     if (st.st === "ok") {
       $("#s-wifi").classList.add("hidden");
       $("#s-done").classList.remove("hidden");
