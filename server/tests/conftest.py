@@ -19,6 +19,7 @@ _TMP = Path(tempfile.mkdtemp(prefix="jorge-testes-"))
 os.environ["ASSISTENTE_DATA_DIR"] = str(_TMP / "data")
 os.environ["ASSISTENTE_ENV_FILE"] = str(_TMP / ".env")
 os.environ.pop("ALLOW_INSECURE_DEVICES", None)
+os.environ["FORCE_HTTPS"] = "0"  # TestClient não vem de 127.0.0.1; os testes de https ligam de novo
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import auth, db, env, services, weather  # noqa: E402

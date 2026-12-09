@@ -51,6 +51,8 @@ HTTPS_PORT = int(os.environ.get("HTTPS_PORT", "8443"))
 DEVICE_TLS_PORT = int(os.environ.get("DEVICE_TLS_PORT", "8444"))  # ESP32 ⇄ servidor criptografado (wss/https)
 # só para depurar: aceitar ESP32 sem criptografia (ws://). Nunca deixe ligado no dia a dia.
 ALLOW_INSECURE_DEVICES = os.environ.get("ALLOW_INSECURE_DEVICES", "0") == "1"
+# painel aberto de OUTRO aparelho da rede por http:// é mandado para https:// (no próprio PC, localhost segue em http)
+FORCE_HTTPS = os.environ.get("FORCE_HTTPS", "1") == "1"
 
 
 def token_ok(given: str | None, expected: str) -> bool:
