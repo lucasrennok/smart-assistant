@@ -71,7 +71,7 @@ python run.py
 
 Na primeira execução ele cria `server/.env` e mostra no terminal o **IP do PC** na rede e o **DEVICE_TOKEN** (a senha que o ESP32 usa para falar com o servidor).
 
-Abra `http://localhost:8000` e entre com o login padrão:
+Abra `http://localhost:8000` (no próprio PC) e entre com o login padrão. De outros aparelhos da rede o endereço é `https://IP-DO-PC:8443` (veja [No celular](#no-celular)).
 
 | Usuário | Senha |
 |---|---|
@@ -217,7 +217,8 @@ Na primeira vez o Jorge não está em rede nenhuma, então ele **liga o Bluetoot
 1. No painel, vá em **Aparelhos → Configurar por Bluetooth**. Abre a página de configuração com o endereço do servidor e o DEVICE_TOKEN já preenchidos.
 2. Clique em **Procurar o Jorge** e escolha o Jorge-XXXX na lista do navegador.
 3. Ele mostra as redes Wi-Fi que enxerga: escolha a sua, digite a senha e clique em **Conectar o Jorge**.
-4. Quando conectar, a página avisa o IP, o **Bluetooth desliga** e o Jorge toca dois bipes e aparece em **Aparelhos**.
+4. **Aperte o botão do Jorge** em até 60 segundos (o LED pisca bem rápido; no anel, branco piscando). Sem esse toque nada é gravado: quem estiver só no alcance do Bluetooth não consegue trocar a rede ou o servidor do seu Jorge.
+5. Quando conectar, a página avisa o IP, o **Bluetooth desliga** e o Jorge toca dois bipes e aparece em **Aparelhos**.
 
 Depois disso o Bluetooth **não liga mais**, a menos que:
 
@@ -227,7 +228,8 @@ Depois disso o Bluetooth **não liga mais**, a menos que:
 **Onde abrir a página:** o Bluetooth para sites (Web Bluetooth) só funciona no **Chrome ou Edge** (Android, Windows, macOS, ChromeOS) e em página **https://** ou **localhost**:
 
 - no **PC com Bluetooth**: `http://localhost:8000/configurar.html` (ou pelo botão no painel);
-- no **celular Android**: publique a pasta `docs` no **GitHub Pages** (repositório → Settings → Pages → Branch `main`, pasta `/docs`) e abra `https://SEU-USUARIO.github.io/smart-assistant/configurar.html`. A página funciona sozinha, sem o servidor: preencha o IP do PC e o DEVICE_TOKEN em "Servidor";
+- no **celular Android**: instale o certificado do painel uma vez (veja [No celular](#no-celular)) e abra `https://IP-DO-PC:8443/configurar.html` no Chrome;
+- sem o servidor: a página também funciona sozinha (por exemplo publicada no **GitHub Pages**, pasta `/docs`); preencha o IP do PC e o DEVICE_TOKEN em "Servidor";
 - no **iPhone**: o Safari não tem Web Bluetooth; use o app gratuito **Bluefy** para abrir a mesma página.
 
 ### Atualizar pelo Wi-Fi (OTA)
@@ -242,7 +244,7 @@ Um anel WS2812/NeoPixel de 12 LEDs dá o visual de Alexa: ciano ouvindo, azul gi
 
 | Ação | O que faz |
 |---|---|
-| Toque rápido | começa a ouvir · interrompe a fala ou a música · desliga o alarme |
+| Toque rápido | começa a ouvir · interrompe a fala ou a música · desliga o alarme · confirma o Wi-Fi mandado pelo Bluetooth |
 | Segurar 3 s | liga o Bluetooth para trocar o Wi-Fi ou o servidor |
 | Segurar 10 s | apaga tudo do ESP32 (Wi-Fi incluso) e reinicia no modo Bluetooth |
 
@@ -251,6 +253,7 @@ Um anel WS2812/NeoPixel de 12 LEDs dá o visual de Alexa: ciano ouvindo, azul gi
 | LED | Estado |
 |---|---|
 | duas piscadas seguidas | Bluetooth ligado, esperando configuração |
+| pisca muito rápido logo depois de mandar o Wi-Fi | **aperte o botão** para confirmar a configuração (60 s) |
 | piscadinha curta | sem Wi-Fi ou sem servidor |
 | aceso | ouvindo |
 | piscando rápido | pensando |
@@ -277,16 +280,29 @@ O reset volta ao padrão **todos os ajustes** do painel (IA, chaves, voz, casa, 
 
 ### No celular
 
-Abra `http://IP-DO-PC:8000` no celular (mesma rede) → menu do navegador → **Adicionar à tela inicial**.
+Pela rede o painel é sempre **HTTPS** (porta 8443). Na primeira vez, em cada celular ou PC:
 
-O microfone do navegador só funciona em HTTPS. Para falar pelo celular:
+1. Abra `http://IP-DO-PC:8000/instalar-ca.html` e toque em **Baixar certificado**.
+2. Confira se a impressão digital da página é igual à linha **"CA do painel"** que aparece na janela do servidor.
+3. Siga o passo a passo da página (Android, iPhone ou Windows).
 
-```bash
-python scripts/gerar_certificado.py
-python run.py
-```
+Depois abra `https://IP-DO-PC:8443` → menu do navegador → **Adicionar à tela inicial**. Com o HTTPS funcionam o microfone do navegador e a configuração por Bluetooth no celular.
 
-e abra `https://IP-DO-PC:8443` (o aviso de certificado é esperado: **Avançado → Continuar**). O ESP32 continua na porta 8000.
+Esse certificado **só vale para a rede local** (localhost, nomes `.local` e IPs como 192.168.x.x): mesmo que alguém roubasse a chave dele, não conseguiria imitar sites da internet. Se o IP do PC mudar, não precisa instalar de novo.
+
+No próprio PC, `http://localhost:8000` continua funcionando (o tráfego não sai do computador). Quem abrir `http://IP-DO-PC:8000` pela rede é mandado para o https, e a API por http da rede é recusada: a senha nunca anda em texto puro pelo Wi-Fi.
+
+### Backup
+
+Em **Ajustes → Backup**:
+
+- **Baixar backup:** ajustes, aparelhos, alarmes, agenda local, listas e notas num arquivo `.json`. Com uma **senha** (mínimo 8), as chaves de API e tokens vão junto, cifrados com AES-256-GCM; sem senha, o arquivo sai sem eles.
+- **Restaurar:** confere o arquivo inteiro antes de gravar e troca tudo de uma vez. Senha errada, arquivo alterado ou campo estranho: nada muda. O login do painel e os tokens dos ESP32 continuam os mesmos.
+- **Backups automáticos:** antes de cada reset de fábrica o servidor guarda um backup em `server/data/backups/` (os 5 últimos), que dá para restaurar com um clique.
+
+### Saúde dos aparelhos
+
+Cada Jorge manda a cada 30 s: memória livre, sinal do Wi-Fi, tempo ligado, motivo do último reinício, falhas de conexão segura e o último erro (por exemplo uma atualização que falhou). Aparece no cartão do aparelho em **Aparelhos**, com avisos quando algo está ruim: pouca memória, Wi-Fi fraco, reinício inesperado (travamento, watchdog, queda de energia), relógio sem hora certa.
 
 ## Ajustes finos
 
@@ -301,7 +317,7 @@ e abra `https://IP-DO-PC:8443` (o aviso de certificado é esperado: **Avançado 
 - O ESP32 usa o `DEVICE_TOKEN` e scripts podem usar o `ADMIN_TOKEN` (os dois em `server/.env`, fora do git).
 - Depois de **5 senhas ou tokens errados**, o IP fica bloqueado por 10 minutos (painel, ESP32 e download de firmware).
 - O reset por voz volta o login para o padrão: quem estiver perto do Jorge consegue fazer isso, e quem entrar primeiro no painel depois define a senha. É o mesmo modelo do botão de reset de um roteador.
-- O Bluetooth de configuração só fica ligado sem Wi-Fi. Enquanto ligado, qualquer pessoa por perto consegue mandar uma rede para o Jorge, e a senha do Wi-Fi passa pelo Bluetooth sem criptografia de pareamento. Configure num lugar tranquilo.
+- O Bluetooth de configuração só fica ligado sem Wi-Fi e aceita **uma conexão por vez**. Uma rede ou servidor novos só são gravados depois de um **toque no botão do Jorge** (60 s); enquanto espera, ele recusa qualquer outro comando, inclusive trocar o certificado. A senha do Wi-Fi ainda passa pelo Bluetooth sem criptografia de pareamento: configure num lugar tranquilo.
 - Dá para **trocar os tokens** em Ajustes → Segurança. O novo DEVICE_TOKEN é entregue automaticamente aos ESP32 conectados e aos que conectarem com o antigo até o servidor reiniciar.
 - O firmware pelo Wi-Fi só é entregue com o DEVICE_TOKEN e o ESP32 confere o MD5 antes de gravar.
 - O Telegram só atende os chats autorizados.
@@ -311,7 +327,8 @@ e abra `https://IP-DO-PC:8443` (o aviso de certificado é esperado: **Avançado 
 - **ESP32 ⇄ servidor é criptografado (TLS):** o servidor cria uma autoridade certificadora (CA) própria em `server/data/tls/` e um certificado para o IP do PC. O ESP32 guarda o certificado da CA e só conversa com um servidor assinado por ela, pela porta **8444** (wss:// e https://). Áudio, comandos, DEVICE_TOKEN e atualizações de firmware passam só por esse canal; conexões sem criptografia (ws://) são recusadas.
 - A CA chega ao ESP32 pelo Bluetooth quando você configura pelo painel. Se configurar pela página avulsa sem colar o certificado, o ESP32 baixa o certificado público no primeiro contato e passa a confiar só nele (sem mandar o token nesse momento).
 - Se o IP do PC mudar, o servidor refaz o certificado com a mesma CA e os aparelhos continuam conectando. Se apagar `server/data/tls/`, a CA muda: reconfigure os aparelhos pelo Bluetooth (botão por 3 s).
-- O painel no navegador continua em http na rede local; para criptografar também o painel, use o HTTPS (porta 8443, `scripts/gerar_certificado.py`).
+- **Painel em HTTPS:** uma segunda CA, só para navegadores e restrita à rede local (Name Constraints), assina o certificado do painel (porta 8443, até 397 dias, renovado sozinho). A CA dos aparelhos nunca vai para navegadores. Pela rede, http:// é redirecionado e a API por http é recusada. Para usar um certificado seu, defina `PANEL_CERT_FILE` e `PANEL_KEY_FILE` no `.env`.
+- Backups com senha: AES-256-GCM com chave por PBKDF2-SHA256 (600 mil rodadas) e o arquivo inteiro autenticado. Os backups automáticos em `data/backups/` guardam os segredos como o próprio banco: proteja a pasta `server/data`.
 - Sem internet depois de um reinício, o relógio do ESP32 é recuperado da memória RTC; só se faltar energia ele precisa da internet (ou do servidor) para acertar a hora antes de tocar alarmes sozinho.
 
 ## Testes
@@ -323,7 +340,8 @@ Os testes rodam **só no PC** e nunca vão para o ESP32:
 | Lógica do firmware (alarme sem servidor, volume, microfone, botão, validação do que chega pelo Bluetooth, certificado em partes) | `firmware/test/` | `cd firmware` → `pio test -e native` |
 | Servidor: comandos de voz, agenda, listas, rotinas, casa, IA (simulada), reset, aparelho, Telegram | `server/tests/` | `cd server` → `python -m pytest` |
 | Segurança: toda rota exige login, senha padrão bloqueia tudo, força bruta, senhas e sessões, segredos mascarados, arquivos protegidos, cabeçalhos, TLS com CA fixada, ws:// recusado, firmware só por https | `server/tests/test_security.py`, `test_device_channel.py` | (junto com o pytest) |
-| Painel no navegador: login, troca de senha, XSS, logout, abas, página de Bluetooth | `server/tests/test_frontend.py` | (junto com o pytest) |
+| Painel no navegador: login, troca de senha, XSS, logout, abas, página de Bluetooth, backup, saúde | `server/tests/test_frontend.py` | (junto com o pytest) |
+| HTTPS do painel (CA restrita à rede local, regras dos navegadores, redirecionamento), backup (senha, arquivo alterado, validação, transação), saúde dos aparelhos | `test_panel_https.py`, `test_backup.py`, `test_health.py` | (junto com o pytest) |
 
 Preparar uma vez:
 
@@ -339,6 +357,8 @@ Para os testes do firmware o PC precisa de um compilador C++ (no Windows: `winge
 
 No GitHub, `.github/workflows/testes.yml` roda tudo a cada push e ainda confere se o firmware compila.
 
+O firmware foi compilado de verdade com o **Arduino core 2.0.17** (o mesmo do `espressif32@6.9`), nas duas versões (LED simples e anel de LEDs), sem nenhum aviso: cerca de 1,25 MB de 1,9 MB de flash e 69 KB de RAM.
+
 ## Estrutura
 
 ```
@@ -347,16 +367,30 @@ smart-assistant/
 │   ├── platformio.ini
 │   ├── include/config.h       pinos e opções
 │   ├── include/logic.h        lógica pura (testada no PC)
-│   ├── src/main.cpp
+│   ├── src/
+│   │   ├── main.cpp           botão, setup e loop
+│   │   ├── state.h / .cpp     estado compartilhado e funções de cada parte
+│   │   ├── audio.cpp          microfone e alto-falante (I2S)
+│   │   ├── server.cpp         conexão segura com o servidor (wss) e comandos
+│   │   ├── provisioning.cpp   Wi-Fi e configuração pelo Bluetooth (com confirmação no botão)
+│   │   ├── alarms.cpp         alarmes guardados no aparelho e relógio
+│   │   ├── led.cpp            LED e anel de LEDs
+│   │   ├── ota.cpp            atualização pelo Wi-Fi
+│   │   └── health.cpp         relatório de saúde e últimos erros
 │   ├── test/                  testes no PC (pio test -e native)
 │   └── scripts/               roda os testes antes de cada build
 ├── server/                    Python (FastAPI)
-│   ├── run.py                 HTTP 8000 (+ HTTPS 8443 com certificado)
+│   ├── run.py                 HTTPS 8443 (painel), 8444 (ESP32) e HTTP 8000 (localhost)
 │   ├── iniciar.bat            atalho para Windows
 │   ├── app/
-│   │   ├── main.py            API, WebSocket do ESP32 e agendador
+│   │   ├── main.py            cria o app, cabeçalhos de segurança, https e as rotas
+│   │   ├── routes/            rotas da API por assunto (login, painel, assistente, agenda,
+│   │   │                      listas, aparelhos + WebSocket, backup)
+│   │   ├── deps.py            login obrigatório e modelos compartilhados pelas rotas
+│   │   ├── scheduler.py       agendador (alarmes, lembretes, resumo, rotinas)
 │   │   ├── auth.py            login do painel (usuário, senha, sessões)
-│   │   ├── tls.py             CA própria e certificado do canal criptografado dos ESP32
+│   │   ├── tls.py             CAs próprias: canal dos ESP32 e HTTPS do painel
+│   │   ├── backup.py          backup e restauração (segredos cifrados)
 │   │   ├── factory.py         reset de fábrica
 │   │   ├── devices.py         sessão de cada ESP32: escuta, fala, música, alarmes
 │   │   ├── assistant.py       comandos locais → IA com ferramentas, resumo do dia
@@ -375,7 +409,7 @@ smart-assistant/
 │   │   ├── services.py        IA, pesquisa, Vosk/Whisper, Edge TTS
 │   │   └── db.py              SQLite e ajustes
 │   ├── web/                   painel (PWA): HTML/CSS/JS puro
-│   ├── scripts/               modelo Vosk, voz Piper, certificado HTTPS, início automático
+│   ├── scripts/               modelo Vosk, voz Piper, início automático
 │   └── tests/                 testes de regressão, segurança e do painel (pytest + Playwright)
 └── docs/                      montagem, esquema, pinos, arquitetura e configurar.html (Bluetooth)
 ```

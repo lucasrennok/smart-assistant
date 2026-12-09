@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
     subgraph ESP["ESP32 (firmware)"]
-        MIC[INMP441<br/>microfone I2S] --> FW[main.cpp]
+        MIC[INMP441<br/>microfone I2S] --> FW[firmware<br/>main, audio, server,<br/>provisioning, alarms,<br/>led, ota, health]
         BTN[botão] --> FW
         FW --> AMP[MAX98357A<br/>alto-falante]
         FW --> LED[LED]
@@ -29,14 +29,15 @@ flowchart LR
         BRAIN --> ROUT[routines.py]
         TG[telegram_bot.py] --> BRAIN
         BRAIN --> TTS[texto → voz<br/>Edge TTS]
-        SCH[agendador<br/>main.py] --> AG & CAL
-        API[API REST<br/>/api/*] --> BRAIN
+        SCH[agendador<br/>scheduler.py] --> AG & CAL
+        API[API REST<br/>routes/*] --> BRAIN
+        API --> BKP[backup.py]
         DB[(SQLite)]
         AG & LST & CAL --- DB
     end
 
-    FW <-->|"áudio PCM + JSON"| WS
-    PANEL[Painel web / app no celular] <-->|HTTP| API
+    FW <-->|"wss 8444 (CA dos aparelhos)<br/>áudio PCM + JSON"| WS
+    PANEL[Painel web / app no celular] <-->|HTTPS 8443<br/>CA do painel| API
     LLM -.-> CLOUD1[(Groq / Gemini /<br/>OpenAI / Ollama)]
     LLM -.-> SEARCH[(DuckDuckGo)]
     GCAL -.-> GOOGLE[(Google Agenda)]
@@ -59,12 +60,17 @@ sequenceDiagram
     P->>E: conecta (Web Bluetooth) e lê o estado
     P->>E: {"cmd":"scan"}
     E-->>P: {"st":"scan","nets":[...]}
-    P->>E: {"cmd":"wifi","ssid","pass","host","port","token"}
-    E->>E: salva na NVS e conecta no Wi-Fi
+    P->>E: {"cmd":"wifi","ssid","pass","host","port","token"} (+ CA em partes)
+    E->>E: valida e congela o pedido
+    E-->>P: {"st":"confirm","s":60}
+    Note over E: LED pisca rápido; outros comandos recusados
+    E->>E: botão apertado (60 s) → salva na NVS e conecta no Wi-Fi
     E-->>P: {"st":"ok","ip":...}
     E->>E: desliga o Bluetooth (4 s depois)
     E->>S: WebSocket com o DEVICE_TOKEN
 ```
+
+Só uma conexão Bluetooth por vez (o anúncio para enquanto alguém está conectado). Sem o toque no botão em 60 s, o pedido é descartado e a página recebe `{"st":"fail"}`: alguém só no alcance do Bluetooth não consegue trocar a rede, o servidor nem a CA do Jorge.
 
 Serviço BLE `6a6f7267-6500-4c0a-9e5f-000000000001`: característica `...0002` (escrita, comandos em JSON) e `...0003` (leitura + aviso, estado em JSON). O ESP32 só avisa que o estado mudou; a página lê o valor completo (até 512 bytes).
 
@@ -88,6 +94,24 @@ sequenceDiagram
 - Validade desde 1970: o ESP32 consegue validar antes de acertar o relógio.
 - Firmware pelo Wi-Fi também só por `https://…:8444` com a mesma CA.
 - `ws://` é recusado (exceto com `ALLOW_INSECURE_DEVICES=1` no `.env`, só para depurar).
+
+## Painel em HTTPS
+
+| Porta | Quem usa | Certificado |
+|---|---|---|
+| 8443 (HTTPS) | painel na rede (celular, outros PCs) | "CA do painel": SAN com localhost, 127.0.0.1 e IP do PC; até 397 dias; renovado sozinho |
+| 8444 (HTTPS/WSS) | ESP32 | "CA dos aparelhos": CN = IP, sem SAN (mbedTLS 2.x) |
+| 8000 (HTTP) | painel em `localhost`; arquivos públicos | nenhum |
+
+- A CA do painel tem **Name Constraints** críticas: só vale para `localhost`, `*.local` e redes privadas (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, fc00::/7, fe80::/10). Instalada no celular, não serve para imitar sites da internet, mesmo se a chave vazar.
+- As duas CAs são separadas: a dos aparelhos nunca é instalada em navegadores.
+- Pelo http da rede: páginas recebem 307 para o https, `/api/*` e `/ota/*` recebem 403. Ficam no http só `/instalar-ca.html`, `/painel-ca.crt` e `/device-ca.pem`. Em `localhost` o http continua (não sai do PC). Desligável com `FORCE_HTTPS=0`.
+
+## Backup
+
+`POST /api/backup/export {password?}` gera um JSON `jorge-backup` v1 com ajustes, aparelhos, alarmes (sem timers), agenda local, listas e notas. Com senha, os segredos vão em `secrets`: AES-256-GCM, chave por PBKDF2-SHA256 (600 mil rodadas, sal de 16 bytes), e o resto do arquivo entra como dado autenticado (AAD), então mudar qualquer campo invalida o arquivo.
+
+`POST /api/backup/restore {backup, password?}` valida tudo (campos conhecidos, tipos, tamanhos, horários, datas, ids) antes de gravar e troca as tabelas numa transação. Alarmes de uma vez já vencidos voltam desligados; os que repetem recalculam o próximo toque. O reset de fábrica guarda antes um backup local em `data/backups/` (5 últimos), restaurável por `POST /api/backup/local/{nome}/restore`.
 
 ## Login do painel
 
@@ -184,6 +208,7 @@ Se a resposta termina com "?", o servidor volta a ouvir por 4 segundos sem preci
 | servidor → ESP32 | `{"type":"set_token","token":...}` | token trocado no painel |
 | servidor → ESP32 | `{"type":"ota","url":...}` | baixar e gravar firmware novo |
 | ESP32 → servidor | `{"type":"ota_result","ok":false,"error":...}` | só chega se a atualização falhar |
+| ESP32 → servidor | `{"type":"health","heap","min_heap","max_block","rssi","ssid","uptime","reset","reset_bad","tls_fail","disconnects","alarms","clock_ok","last_error","fw"}` | saúde, a cada 30 s e ao conectar; o servidor guarda só esses campos, com tipo e tamanho conferidos |
 
 ## Dados (SQLite em `server/data/assistente.db`)
 

@@ -69,10 +69,10 @@ Todos os pinos podem ser trocados em `firmware/include/config.h`. Evite GPIO 6�
 
 1. Grave o firmware (README, seção Firmware).
 2. Abra o Serial Monitor (115200). Deve aparecer `[boot] Assistente ESP32 ... id esp32-xxxxxx`.
-3. Sem Wi-Fi configurado ele liga o Bluetooth (três bipes subindo; aparece como **Jorge-XXXX**). Configure pelo painel em **Aparelhos → Configurar por Bluetooth** (detalhes no README).
+3. Sem Wi-Fi configurado ele liga o Bluetooth (três bipes subindo; aparece como **Jorge-XXXX**). Configure pelo painel em **Aparelhos → Configurar por Bluetooth** e, quando o LED piscar muito rápido, **aperte o botão** para confirmar (detalhes no README).
 4. Com o servidor rodando, o aparelho aparece em **Aparelhos** no painel e o LED da placa para de piscar.
 
-Se ele não conectar: confira o IP do PC, a porta 8000, o DEVICE_TOKEN e se o firewall do Windows liberou o Python.
+Se ele não conectar: confira o IP do PC, as portas 8000 e 8444 (e 8443 para o painel no celular), o DEVICE_TOKEN e se o firewall do Windows liberou o Python. O cartão do aparelho em **Aparelhos** mostra a saúde dele (memória, sinal do Wi-Fi, último erro).
 
 ### 2. Amplificador e alto-falante
 
@@ -149,7 +149,11 @@ Dicas:
 |---|---|
 | LED piscando duas vezes seguidas | Bluetooth ligado esperando configuração (sem Wi-Fi conhecido) |
 | LED piscando curtinho sem parar | sem Wi-Fi ou sem servidor: confira IP/porta/token e firewall |
-| Navegador não acha o Jorge-XXXX | use Chrome/Edge, página em https ou localhost, Bluetooth do PC/celular ligado; segure o botão 3 s para ligar o Bluetooth |
+| LED piscando muito rápido depois de mandar o Wi-Fi | está esperando você **apertar o botão** para confirmar (60 s) |
+| Página diz "esperando confirmação no botão" | aperte o botão do Jorge, ou espere 60 s para mandar de novo |
+| Aviso "reiniciou sozinho (brownout)" no painel | fonte ou cabo USB fracos: use fonte de 2 A e cabo curto |
+| Aviso "sinal do Wi-Fi fraco" | aproxime do roteador (abaixo de -80 dBm o áudio falha) |
+| Navegador não acha o Jorge-XXXX | use Chrome/Edge, página em https (no celular: `https://IP-DO-PC:8443/configurar.html` com o certificado do painel instalado) ou localhost, Bluetooth do PC/celular ligado; segure o botão 3 s para ligar o Bluetooth |
 | Reinicia quando fala alto | fonte fraca ou falta o capacitor no amplificador |
 | Chiado ou zumbido | fios do mic longos, GND ruim, mic perto do alto-falante |
 | Microfone sempre mudo | canal L/R: troque `MIC_CHANNEL_FMT` ou ligue L/R no GND |
