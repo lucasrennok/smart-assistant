@@ -25,11 +25,12 @@
 #define LED_RING_COUNT  12
 
 // ===================== Outros =====================
-#define FW_VERSION       "1.3.0"
+#define FW_VERSION       "1.4.0"
 #define SAMPLE_RATE      16000
 #define BLE_NAME_PREFIX  "Jorge-"       // nome no Bluetooth durante a configuração: Jorge-XXXX
 #define LONG_PRESS_MS    3000           // segurar 3 s: liga o Bluetooth para trocar o Wi-Fi
-#define WIFI_TIMEOUT_MS  20000          // tempo para conectar no Wi-Fi
+#define WIFI_TIMEOUT_MS  20000
+#define BLE_CONFIRM_MS   60000          // tempo para apertar o botão e confirmar a configuração          // tempo para conectar no Wi-Fi
 #define WIFI_LOST_MS     180000         // sem Wi-Fi por 3 min e a rede sumiu: volta ao Bluetooth
 
 // Bluetooth (BLE) de configuração — os mesmos UUIDs estão em docs/configurar.html

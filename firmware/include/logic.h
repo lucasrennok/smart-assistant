@@ -103,6 +103,36 @@ inline bool looksLikePemCert(const std::string& pem) {
          pem.find("PRIVATE") == std::string::npos;
 }
 
+// ---------------------------------------------------------------- confirmação física (BLE)
+// Uma configuração recebida pelo Bluetooth só é aplicada depois que alguém aperta o botão do
+// Jorge: quem está só perto (sem acesso ao aparelho) não consegue trocar o Wi-Fi nem o servidor.
+enum class ConfirmState { Pending, Confirmed, Expired };
+
+// uint32_t como o millis() do ESP32 (32 bits), para o teste no PC valer igual ao aparelho
+inline ConfirmState confirmState(uint32_t nowMs, uint32_t deadlineMs, bool pressed) {
+  if (pressed) return ConfirmState::Confirmed;
+  if ((int32_t)(nowMs - deadlineMs) >= 0) return ConfirmState::Expired;  // seguro quando millis() dá a volta
+  return ConfirmState::Pending;
+}
+
+// ---------------------------------------------------------------- saúde do aparelho
+// esp_reset_reason_t → texto (os números são os do ESP-IDF 4.4)
+inline const char* resetReasonText(int reason) {
+  switch (reason) {
+    case 1: return "ligado na energia";
+    case 2: return "pino de reset";
+    case 3: return "reinício pelo software";
+    case 4: return "travamento (panic)";
+    case 5: case 6: case 7: return "travamento (watchdog)";
+    case 8: return "saiu do sono profundo";
+    case 9: return "queda de energia (brownout)";
+    case 10: return "SDIO";
+    default: return "desconhecido";
+  }
+}
+
+inline bool unexpectedReset(int reason) { return reason == 4 || reason == 5 || reason == 6 || reason == 7 || reason == 9; }
+
 // ---------------------------------------------------------------- certificado em partes (BLE)
 // O certificado da CA não cabe numa escrita BLE: chega em partes {"i":0,"n":3,"d":"..."}.
 class ChunkAssembler {
