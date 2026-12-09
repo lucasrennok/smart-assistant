@@ -27,6 +27,52 @@ def rms(pcm: bytes) -> float:
     return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
+# ---- saúde do aparelho (mensagem "health" que o ESP32 manda a cada 30 s) ----
+HEALTH_INTS = {"heap": (0, 1 << 22), "min_heap": (0, 1 << 22), "max_block": (0, 1 << 22), "rssi": (-127, 0),
+               "uptime": (0, 1 << 32), "tls_fail": (0, 1 << 32), "disconnects": (0, 1 << 32), "alarms": (0, 64)}
+HEALTH_TEXTS = {"fw": 32, "ssid": 32, "reset": 40, "last_error": 120}
+HEALTH_BOOLS = {"reset_bad", "clock_ok"}
+LOW_HEAP = 30_000
+WEAK_RSSI = -80
+
+
+def clean_health(msg: dict) -> dict:
+    """Só os campos conhecidos, com o tipo certo e tamanho limitado: o aparelho não escolhe o que vai pro painel."""
+    out = {}
+    for key, (lo, hi) in HEALTH_INTS.items():
+        value = msg.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            out[key] = max(lo, min(hi, value))
+    for key, limit in HEALTH_TEXTS.items():
+        value = msg.get(key)
+        if isinstance(value, str):
+            out[key] = "".join(ch for ch in value if ch.isprintable())[:limit]
+    for key in HEALTH_BOOLS:
+        if isinstance(msg.get(key), bool):
+            out[key] = msg[key]
+    out["at"] = time.time()
+    return out
+
+
+def health_warnings(health: dict | None) -> list[str]:
+    if not health:
+        return []
+    warns = []
+    if "heap" in health and health["heap"] < LOW_HEAP:
+        warns.append("pouca memória livre")
+    if "rssi" in health and health["rssi"] < WEAK_RSSI:
+        warns.append("sinal do Wi-Fi fraco")
+    if health.get("reset_bad"):
+        warns.append(f"reiniciou sozinho ({health.get('reset', '?')})")
+    if health.get("clock_ok") is False:
+        warns.append("relógio sem hora certa")
+    if health.get("tls_fail", 0) >= 5:
+        warns.append("falhas na conexão segura")
+    if health.get("last_error"):
+        warns.append("último erro: " + health["last_error"])
+    return warns
+
+
 class Device:
     def __init__(self, ws: WebSocket, device_id: str, fw: str = ""):
         self.ws = ws
@@ -43,6 +89,7 @@ class Device:
         self.speech_ms = 0.0
         self.silence_ms = 0.0
         self.noise = 150.0
+        self.health: dict | None = None
         self.wake_rec = None
         self.wake_phrase = None
         self.last_text = ""
@@ -332,6 +379,10 @@ class Device:
                 self.run(self._after_alarm(info))
         elif kind == "stop":
             await self.stop_activity()
+        elif kind == "health":
+            self.health = clean_health(msg)
+            if self.health.get("fw"):
+                self.fw = self.health["fw"]
         elif kind == "ota_result":
             self.ota_status = "ok" if msg.get("ok") else f"erro: {msg.get('error', '')}"
             log.info("[%s] atualização de firmware: %s", self.id, self.ota_status)
@@ -492,6 +543,7 @@ def status_list() -> list:
         if dev:
             cfg.update({"state": dev.state, "ip": dev.ip, "fw": dev.fw, "music": dev.music_title,
                         "ota": dev.ota_status, "night": is_night(),
-                        "last_text": dev.last_text, "last_reply": dev.last_reply})
+                        "last_text": dev.last_text, "last_reply": dev.last_reply,
+                        "health": dev.health, "warnings": health_warnings(dev.health)})
         result.append(cfg)
     return result
