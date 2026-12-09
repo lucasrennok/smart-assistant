@@ -13,9 +13,19 @@ PUBLIC_API = {"/api/auth/login", "/api/auth/logout"}
 LOGIN_ONLY = {"/api/auth/me", "/api/auth/password"}  # exigem sessão, mas valem antes de trocar a senha
 
 
+def all_routes(routes):
+    """Rotas do app, entrando nos APIRouter incluídos (o FastAPI novo guarda só um invólucro)."""
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            yield from all_routes(inner.routes)
+        else:
+            yield route
+
+
 def api_routes():
     from app.main import app
-    for route in app.routes:
+    for route in all_routes(app.routes):
         if isinstance(route, APIRoute) and route.path.startswith("/api/"):
             for method in route.methods - {"HEAD", "OPTIONS"}:
                 yield method, route.path
