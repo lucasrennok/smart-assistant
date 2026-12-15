@@ -8,7 +8,7 @@ if not exist .venv (
     python -m venv .venv || goto :erro
     call .venv\Scripts\activate.bat
     python -m pip install --upgrade pip
-    pip install -r requirements.txt || goto :erro
+    pip install -r requirements.txt -c versoes-testadas.txt || goto :erro
 ) else (
     call .venv\Scripts\activate.bat
 )
@@ -23,6 +23,6 @@ exit /b 0
 
 :erro
 echo.
-echo Deu erro. Confira se o Python 3.10+ esta instalado e no PATH.
+echo Deu erro. Confira se o Python 3.11 ou mais novo esta instalado e no PATH.
 pause
 exit /b 1
