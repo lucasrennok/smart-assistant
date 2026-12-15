@@ -144,6 +144,23 @@ def open_decoder(source: str) -> subprocess.Popen:
     return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags)
 
 
+def close_decoder(proc: subprocess.Popen) -> None:
+    """Encerra o ffmpeg de verdade: mata, fecha o cano e espera sair (senão sobra processo e handle aberto)."""
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        if proc.stdout:
+            proc.stdout.close()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        log.warning("ffmpeg não fechou em 5 s (pid %s)", proc.pid)
+
+
 def decode_bytes(data: bytes, rate: int = 16000) -> bytes:
     """Decodifica qualquer áudio (ex.: mensagem de voz .ogg do Telegram) para PCM 16 bits mono."""
     exe = ffmpeg_path()

@@ -332,7 +332,7 @@ class Device:
                 if ahead > 0.5:  # mantém ~0,5 s de folga no ESP32
                     await asyncio.sleep(ahead - 0.5)
         finally:
-            proc.kill()
+            await asyncio.shield(asyncio.to_thread(music.close_decoder, proc))
             try:
                 await self.send_json({"type": "audio_end"})
             except Exception:

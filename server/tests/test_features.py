@@ -107,6 +107,7 @@ def fake_home():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield port, calls
     server.shutdown()
+    server.server_close()
 
 
 def test_home_control(clean_db, fake_home):
@@ -284,6 +285,13 @@ def test_music_streams_and_sleep_timer(devices_reset, tmp_path):
         w.setframerate(22050)
         w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(i / 20))) for i in range(22050 * 3)))
     db.update_settings({"music_folder": str(folder)})
+    opened = []
+    original = music.open_decoder
+
+    def tracking(source):
+        proc = original(source)
+        opened.append(proc)
+        return proc
 
     async def scenario():
         dev, ws = make_device()
@@ -291,7 +299,13 @@ def test_music_streams_and_sleep_timer(devices_reset, tmp_path):
         await asyncio.sleep(2.5)
         return ws
 
-    ws = asyncio.run(scenario())
+    music.open_decoder = tracking
+    try:
+        ws = asyncio.run(scenario())
+    finally:
+        music.open_decoder = original
+    assert opened and all(p.returncode is not None for p in opened)  # ffmpeg encerrado, sem processo sobrando
+    assert all(p.stdout.closed for p in opened)
     starts = [m for m in ws.sent if isinstance(m, dict) and m.get("type") == "audio_start"]
     assert any(s["rate"] == music.MUSIC_RATE for s in starts)
     audio = sum(n for kind, n in (m for m in ws.sent if isinstance(m, tuple)))
