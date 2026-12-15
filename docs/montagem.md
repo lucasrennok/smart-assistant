@@ -148,7 +148,7 @@ Dicas:
 | Sintoma | Causa provável |
 |---|---|
 | LED piscando duas vezes seguidas | Bluetooth ligado esperando configuração (sem Wi-Fi conhecido) |
-| LED piscando curtinho sem parar | sem Wi-Fi ou sem servidor: confira IP/porta/token e firewall |
+| LED piscando curtinho sem parar | sem Wi-Fi ou sem servidor: confira IP/porta/token e firewall. Se o IP do PC mudou, configure de novo pelo Bluetooth (botão 3 s) e reserve o IP no roteador |
 | LED piscando muito rápido depois de mandar o Wi-Fi | está esperando você **apertar o botão** para confirmar (60 s) |
 | Página diz "esperando confirmação no botão" | aperte o botão do Jorge, ou espere 60 s para mandar de novo |
 | Aviso "reiniciou sozinho (brownout)" no painel | fonte ou cabo USB fracos: use fonte de 2 A e cabo curto |

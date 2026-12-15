@@ -20,6 +20,7 @@ Documentação:
 - [docs/esquema.svg](docs/esquema.svg): desenho das ligações
 - [docs/ligacoes.md](docs/ligacoes.md): tabela de pinos
 - [docs/arquitetura.md](docs/arquitetura.md): diagramas do software e protocolo
+- [docs/retomar.md](docs/retomar.md): estado do projeto, o que já foi verificado e como retomar depois de um tempo parado
 
 ## O que ela faz
 
@@ -54,7 +55,7 @@ ESP32 DevKit, microfone **INMP441**, amplificador **MAX98357A**, alto-falante 3 
 
 ## 1. Servidor (no PC)
 
-Precisa de **Python 3.10+**.
+Precisa de **Python 3.11 ou mais novo** (testado no 3.11 e no 3.13; no Windows há instalador pronto de todas as dependências até o 3.15). No 3.10 algumas datas vindas da IA ou do Google Agenda não são lidas.
 
 **Windows, jeito fácil:** dois cliques em `server/iniciar.bat`. Na primeira vez ele cria o ambiente virtual, instala tudo e baixa o modelo de voz offline (~31 MB).
 
@@ -64,7 +65,7 @@ Precisa de **Python 3.10+**.
 cd server
 python -m venv .venv
 .venv\Scripts\activate          # Linux/WSL: source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -c versoes-testadas.txt
 python scripts/baixar_modelo_vosk.py
 python run.py
 ```
@@ -202,6 +203,8 @@ Durante a música o microfone fica desligado (para não se ouvir). Aperte o bot�
 
 Mesmo assim, se o PC desligar, o ESP32 toca os alarmes já agendados sozinho.
 
+> **Reserve o IP do PC no roteador** (procure "reserva de DHCP" ou "IP fixo" na página do roteador). O Jorge guarda o IP do servidor: se ele mudar, é preciso configurar o Wi-Fi de novo pelo Bluetooth.
+
 ## 2. Firmware (ESP32)
 
 1. Instale o **VS Code** + extensão **PlatformIO**.
@@ -326,7 +329,7 @@ Cada Jorge manda a cada 30 s: memória livre, sinal do Wi-Fi, tempo ligado, moti
 - No modo palavra de ativação, o áudio vai continuamente do ESP32 para o seu PC (não sai da rede, exceto o trecho do pedido se você usar o Whisper por API).
 - **ESP32 ⇄ servidor é criptografado (TLS):** o servidor cria uma autoridade certificadora (CA) própria em `server/data/tls/` e um certificado para o IP do PC. O ESP32 guarda o certificado da CA e só conversa com um servidor assinado por ela, pela porta **8444** (wss:// e https://). Áudio, comandos, DEVICE_TOKEN e atualizações de firmware passam só por esse canal; conexões sem criptografia (ws://) são recusadas.
 - A CA chega ao ESP32 pelo Bluetooth quando você configura pelo painel. Se configurar pela página avulsa sem colar o certificado, o ESP32 baixa o certificado público no primeiro contato e passa a confiar só nele (sem mandar o token nesse momento).
-- Se o IP do PC mudar, o servidor refaz o certificado com a mesma CA e os aparelhos continuam conectando. Se apagar `server/data/tls/`, a CA muda: reconfigure os aparelhos pelo Bluetooth (botão por 3 s).
+- Se o IP do PC mudar, o servidor refaz os certificados com as mesmas CAs, mas o Jorge guarda o IP antigo e **não acha mais o servidor**: reconfigure pelo Bluetooth (botão por 3 s). Para não acontecer, **reserve o IP do PC no roteador** (reserva de DHCP). Se apagar `server/data/tls/`, as CAs mudam: reconfigure os aparelhos e instale de novo o certificado do painel nos celulares.
 - **Painel em HTTPS:** uma segunda CA, só para navegadores e restrita à rede local (Name Constraints), assina o certificado do painel (porta 8443, até 397 dias, renovado sozinho). A CA dos aparelhos nunca vai para navegadores. Pela rede, http:// é redirecionado e a API por http é recusada. Para usar um certificado seu, defina `PANEL_CERT_FILE` e `PANEL_KEY_FILE` no `.env`.
 - Backups com senha: AES-256-GCM com chave por PBKDF2-SHA256 (600 mil rodadas) e o arquivo inteiro autenticado. Os backups automáticos em `data/backups/` guardam os segredos como o próprio banco: proteja a pasta `server/data`.
 - Sem internet depois de um reinício, o relógio do ESP32 é recuperado da memória RTC; só se faltar energia ele precisa da internet (ou do servidor) para acertar a hora antes de tocar alarmes sozinho.
@@ -414,8 +417,16 @@ smart-assistant/
 └── docs/                      montagem, esquema, pinos, arquitetura e configurar.html (Bluetooth)
 ```
 
+## Manutenção (voltando depois de um tempo)
+
+- **Servidor:** instale com `-c versoes-testadas.txt`, que fixa as versões com que os 204 testes passaram. Para atualizar tudo: `pip install -U -r requirements-dev.txt` (sem o `-c`), rode `python -m pytest` e, se passar, gere o arquivo de novo com `pip freeze`.
+- **YouTube e voz parando de funcionar** são os casos mais comuns, porque dependem de serviços de fora que mudam: atualize só eles com `pip install -U yt-dlp` ou `pip install -U edge-tts`. Se a voz da Microsoft cair de vez, use a voz offline (Piper) em Ajustes → Voz.
+- **Firmware:** as versões do `platformio.ini` estão fixas nas que foram compiladas. Não atualize o NimBLE para a 2.x sem adaptar o `provisioning.cpp` (a API do Bluetooth muda).
+- Antes de qualquer mudança, rode os testes: `cd server` → `python -m pytest`; `cd firmware` → `pio test -e native`. Detalhes em [docs/retomar.md](docs/retomar.md).
+
 ## Ideias para depois
 
 - ESP32-S3 com palavra de ativação no próprio chip (ESP-SR) e cancelamento de eco (falar "Jorge" com música tocando).
 - Spotify ou Google Tasks.
 - App Flutter nativo usando a mesma API do painel.
+- Achar o servidor sozinho na rede (mDNS, `jorge.local`), para não depender de IP fixo do PC.
