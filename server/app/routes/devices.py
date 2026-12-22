@@ -83,9 +83,19 @@ def get_firmware():
     return firmware_info()
 
 
+# A partição de app do min_spiffs.csv tem 1,9 MB: nada maior que isso é um firmware válido.
+MAX_FIRMWARE = 2 * 1024 * 1024
+
+
 @router.post("/api/firmware", dependencies=[api])
 async def upload_firmware(request: Request):
-    data = await request.body()
+    # lê em pedaços e para no limite, sem guardar na memória um envio gigante
+    data = bytearray()
+    async for parte in request.stream():
+        data += parte
+        if len(data) > MAX_FIRMWARE:
+            raise HTTPException(413, "Arquivo grande demais para o ESP32 (máximo 2 MB)")
+    data = bytes(data)
     if len(data) < 100_000 or data[0] != 0xE9:  # imagens do ESP32 começam com o byte mágico 0xE9
         raise HTTPException(400, "Isso não parece um firmware.bin do ESP32")
     FIRMWARE.write_bytes(data)

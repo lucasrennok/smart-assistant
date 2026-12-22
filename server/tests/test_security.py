@@ -239,3 +239,10 @@ def test_rotate_device_token(client, auth_headers):
     assert env.device_token_ok(old) == (True, True)  # antigo ainda migra até reiniciar
     assert env.device_token_ok("qualquer") == (False, False)
     assert client.post("/api/tokens/rotate", headers=auth_headers, json={"name": "OUTRO"}).status_code == 400
+
+
+def test_firmware_upload_rejects_huge_file(client, auth_headers):
+    huge = b"\xe9" + b"\0" * (2 * 1024 * 1024 + 10)
+    r = client.post("/api/firmware", headers={**auth_headers, "Content-Type": "application/octet-stream"},
+                    content=huge)
+    assert r.status_code == 413
