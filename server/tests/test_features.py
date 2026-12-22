@@ -2,13 +2,12 @@
 import asyncio
 import json
 import threading
-import time
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from app import (agenda, assistant, auth, calendario, db, devices, factory, gcal, home, lists, music, notes,
+from app import (agenda, assistant, auth, calendario, db, devices, gcal, home, lists, music, notes,
                  routines, services, telegram_bot)
 from tests.conftest import free_port, make_device
 

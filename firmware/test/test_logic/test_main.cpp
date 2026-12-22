@@ -115,7 +115,7 @@ void test_port_and_wifi_validation() {
   TEST_ASSERT_TRUE(validPort(8444));
   TEST_ASSERT_FALSE(validPort(0));
   TEST_ASSERT_FALSE(validPort(70000));
-  TEST_ASSERT_TRUE(validSsid("CasaDoLucas"));
+  TEST_ASSERT_TRUE(validSsid("MinhaCasa"));
   TEST_ASSERT_FALSE(validSsid(""));
   TEST_ASSERT_FALSE(validSsid(std::string(33, 'x')));
   TEST_ASSERT_TRUE(validWifiPassword(""));          // rede aberta
