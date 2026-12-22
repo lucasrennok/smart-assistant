@@ -1,6 +1,9 @@
 # Jorge: assistente de voz com ESP32
 
-Um assistente de voz caseiro, tipo Alexa / "Ok Google", que acorda quando você chama **"Jorge"**. O **ESP32** é o ouvido e a boca (microfone + alto-falante) e um **servidor no seu PC** faz o trabalho pesado: entende a voz, responde com IA e pesquisa na internet, além de cuidar de alarmes, agenda, listas e música. Um **painel web**, que também instala no celular como app, serve para configurar e usar tudo.
+[![Testes](https://github.com/lucasrennok/smart-assistant/actions/workflows/testes.yml/badge.svg)](https://github.com/lucasrennok/smart-assistant/actions/workflows/testes.yml)
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
+
+Um assistente de voz caseiro e open source, tipo Alexa / "Ok Google", que acorda quando você chama **"Jorge"**. O **ESP32** é o ouvido e a boca (microfone + alto-falante) e um **servidor no seu PC** faz o trabalho pesado: entende a voz, responde com IA e pesquisa na internet, além de cuidar de alarmes, agenda, listas e música. Um **painel web**, que também instala no celular como app, serve para configurar e usar tudo.
 
 ```
  ┌──────────── ESP32 ────────────┐      Wi-Fi / WebSocket      ┌──────────────── Servidor (PC) ────────────────┐
@@ -20,7 +23,10 @@ Documentação:
 - [docs/esquema.svg](docs/esquema.svg): desenho das ligações
 - [docs/ligacoes.md](docs/ligacoes.md): tabela de pinos
 - [docs/arquitetura.md](docs/arquitetura.md): diagramas do software e protocolo
-- [docs/retomar.md](docs/retomar.md): estado do projeto, o que já foi verificado e como retomar depois de um tempo parado
+- [docs/estado.md](docs/estado.md): estado do projeto, o que já foi verificado e o que falta testar no hardware
+- [CONTRIBUTING.md](CONTRIBUTING.md): como preparar o ambiente, rodar os testes e contribuir
+
+> **Estado:** software completo e com testes automatizados (servidor, painel e lógica do firmware); a validação numa placa de verdade ainda está em andamento. Detalhes em [docs/estado.md](docs/estado.md).
 
 ## O que ela faz
 
@@ -322,7 +328,7 @@ Cada Jorge manda a cada 30 s: memória livre, sinal do Wi-Fi, tempo ligado, moti
 - O reset por voz volta o login para o padrão: quem estiver perto do Jorge consegue fazer isso, e quem entrar primeiro no painel depois define a senha. É o mesmo modelo do botão de reset de um roteador.
 - O Bluetooth de configuração só fica ligado sem Wi-Fi e aceita **uma conexão por vez**. Uma rede ou servidor novos só são gravados depois de um **toque no botão do Jorge** (60 s); enquanto espera, ele recusa qualquer outro comando, inclusive trocar o certificado. A senha do Wi-Fi ainda passa pelo Bluetooth sem criptografia de pareamento: configure num lugar tranquilo.
 - Dá para **trocar os tokens** em Ajustes → Segurança. O novo DEVICE_TOKEN é entregue automaticamente aos ESP32 conectados e aos que conectarem com o antigo até o servidor reiniciar.
-- O firmware pelo Wi-Fi só é entregue com o DEVICE_TOKEN e o ESP32 confere o MD5 antes de gravar.
+- O firmware pelo Wi-Fi só é entregue com o DEVICE_TOKEN, pelo canal TLS com a CA fixada, e o ESP32 confere o MD5 antes de gravar. O painel recusa arquivos que não sejam imagem de ESP32 ou maiores que 2 MB. A imagem não é assinada: quem tiver o login do painel consegue mandar um firmware para os aparelhos.
 - O Telegram só atende os chats autorizados.
 - Feito para **rede local**. Não exponha a porta 8000 na internet sem proxy com HTTPS e autenticação.
 - Chaves de API e a chave do Google ficam no banco local e não voltam para o painel.
@@ -417,16 +423,20 @@ smart-assistant/
 └── docs/                      montagem, esquema, pinos, arquitetura e configurar.html (Bluetooth)
 ```
 
-## Manutenção (voltando depois de um tempo)
+## Manutenção
 
-- **Servidor:** instale com `-c versoes-testadas.txt`, que fixa as versões com que os 204 testes passaram. Para atualizar tudo: `pip install -U -r requirements-dev.txt` (sem o `-c`), rode `python -m pytest` e, se passar, gere o arquivo de novo com `pip freeze`.
+- **Servidor:** instale com `-c versoes-testadas.txt`, que fixa as versões com que todos os testes passaram. Para atualizar tudo: `pip install -U -r requirements-dev.txt` (sem o `-c`), rode `python -m pytest` e, se passar, gere o arquivo de novo com `pip freeze`.
 - **YouTube e voz parando de funcionar** são os casos mais comuns, porque dependem de serviços de fora que mudam: atualize só eles com `pip install -U yt-dlp` ou `pip install -U edge-tts`. Se a voz da Microsoft cair de vez, use a voz offline (Piper) em Ajustes → Voz.
 - **Firmware:** as versões do `platformio.ini` estão fixas nas que foram compiladas. Não atualize o NimBLE para a 2.x sem adaptar o `provisioning.cpp` (a API do Bluetooth muda).
-- Antes de qualquer mudança, rode os testes: `cd server` → `python -m pytest`; `cd firmware` → `pio test -e native`. Detalhes em [docs/retomar.md](docs/retomar.md).
+- Antes de qualquer mudança, rode os testes: `cd server` → `python -m pytest`; `cd firmware` → `pio test -e native`. Detalhes em [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Ideias para depois
+## Próximas ideias
 
 - ESP32-S3 com palavra de ativação no próprio chip (ESP-SR) e cancelamento de eco (falar "Jorge" com música tocando).
 - Spotify ou Google Tasks.
 - App Flutter nativo usando a mesma API do painel.
 - Achar o servidor sozinho na rede (mDNS, `jorge.local`), para não depender de IP fixo do PC.
+
+## Licença
+
+[MIT](LICENSE). Use, modifique e distribua à vontade, mantendo o aviso de copyright.

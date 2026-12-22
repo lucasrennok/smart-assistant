@@ -26,7 +26,7 @@ O ESP32 só capta e toca áudio. Quem pensa é o servidor no PC: por isso o ESP3
 
 | Qtd | Peça | Para quê | Faixa de preço* |
 |---|---|---|---|
-| 1 | ESP32 DevKit (ESP-WROOM-32, 30 ou 38 pinos) | cérebro do aparelho | você já tem |
+| 1 | ESP32 DevKit (ESP-WROOM-32, 30 ou 38 pinos) | cérebro do aparelho | R$ 30–60 |
 | 1 | Microfone I2S **INMP441** | ouvir | R$ 15–30 |
 | 1 | Amplificador I2S **MAX98357A** | tocar | R$ 20–40 |
 | 1 | Alto-falante 4 Ω ou 8 Ω, 3 W, 40–57 mm | som | R$ 10–25 |
