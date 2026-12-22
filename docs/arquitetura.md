@@ -223,3 +223,36 @@ Se a resposta termina com "?", o servidor volta a ouvir por 4 segundos sem preci
 | `notes` | notas rápidas |
 | `state` | cronômetro, lembretes já avisados, último resumo diário, rotinas já executadas |
 | `users`, `sessions` | login do painel |
+
+## Decisões de projeto
+
+Algumas escolhas parecem estranhas à primeira vista, mas são de propósito:
+
+- **O ESP32 só capta e toca áudio.** Reconhecimento de voz, IA e agenda ficam no servidor: assim um ESP32
+  comum, sem PSRAM, dá conta, e o despertador continua funcionando sozinho se o servidor cair.
+- **Duas CAs próprias** em `server/data/tls/`: uma para os ESP32 (nunca vai para navegadores) e outra para o
+  painel, com *Name Constraints* que a limitam à rede local. Instalar a do painel no celular não permite
+  imitar sites da internet.
+- **Certificado dos aparelhos sem SAN e com CN = IP:** o mbedTLS 2.x do ESP32 só compara IP pelo CN.
+  A validade começa em 1970 para o ESP32 aceitar o certificado antes de acertar o relógio.
+- **Confirmação no botão** para gravar Wi-Fi e servidor recebidos pelo Bluetooth: quem estiver só no alcance
+  do Bluetooth não consegue sequestrar o aparelho.
+- **Versões fixas** (`server/versoes-testadas.txt` e `firmware/platformio.ini`): o projeto continua
+  funcionando igual mesmo depois de um tempo. O NimBLE fica na 1.x de propósito (a 2.x muda a API).
+- **Python 3.11 no mínimo:** no 3.10 o `datetime.fromisoformat` não lê datas com `Z`, que vêm da IA e do
+  Google Agenda.
+- **Testes nunca vão para o ESP32:** rodam no PC antes de cada build (`firmware/scripts/testes_antes_do_build.py`;
+  `PULAR_TESTES=1` pula numa emergência).
+- **O aparelho guarda o IP do servidor:** por isso a recomendação de reservar o IP do PC no roteador.
+  Descoberta automática (mDNS) está entre as próximas ideias.
+
+## Mapa do código
+
+- `firmware/src/`: `main.cpp` (botão, setup, loop), `server.cpp` (wss e comandos), `provisioning.cpp`
+  (Wi-Fi e Bluetooth), `audio.cpp`, `alarms.cpp`, `led.cpp`, `ota.cpp`, `health.cpp`, `state.h` (estado e
+  funções compartilhadas). A lógica pura e testável fica em `firmware/include/logic.h`.
+- `server/app/`: `main.py` (app, segurança, https), `routes/` (API por assunto), `devices.py` (sessão de cada
+  ESP32), `assistant.py` + `intents.py` (o "cérebro"), `scheduler.py`, `tls.py`, `backup.py`, `auth.py`, `db.py`.
+- `server/web/`: painel (HTML, CSS e JS sem framework). `docs/configurar.html`: página do Bluetooth.
+- `server/tests/`: um arquivo por área (intenções, segurança, canal do aparelho, funções, painel, HTTPS,
+  backup, saúde).
