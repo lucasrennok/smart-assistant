@@ -743,8 +743,17 @@ function toggleSttFields() {
   const useApi = $("#settings-form").elements.stt_engine.value === "api";
   document.querySelectorAll(".stt-api").forEach((x) => x.classList.toggle("hidden", !useApi));
 }
+// Busca os ajustes, mas descarta a resposta se a pessoa mexeu no formulário enquanto ela vinha
+let settingsEdits = 0, settingsLoaded = false;
+["input", "change", "click"].forEach((ev) => $("#settings-form").addEventListener(ev, () => { settingsEdits++; }));
+async function fetchSettings() {
+  const before = settingsEdits;
+  const st = await api("/api/settings");
+  if (!settingsLoaded || before === settingsEdits) fillSettings(st);
+  settingsLoaded = true;
+}
 async function loadSettings() {
-  fillSettings(await api("/api/settings"));
+  await fetchSettings();
   loadLocalBackups();
   api("/api/integrations").then((i) => {
     const t = i.telegram;
@@ -906,7 +915,7 @@ $("#clear-history").addEventListener("click", async () => {
 function start() {
   $("#acc-user").value = state.username || "";
   loadChat().catch(() => {});
-  api("/api/settings").then((st) => { fillSettings(st); renderHome(); }).catch(() => {});
+  fetchSettings().then(renderHome).catch(() => {});
   refreshStatus();
   setInterval(refreshStatus, 3000);
   setInterval(() => { if (document.querySelector("#tab-alarms.active")) loadAlarms(); }, 15000);
