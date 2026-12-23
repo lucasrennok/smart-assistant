@@ -145,6 +145,23 @@ def test_settings_save(page, server):
     assert db.get_setting("weather_city") == "Recife"
 
 
+def test_late_settings_response_keeps_user_edits(page, server):
+    """Resposta atrasada de /api/settings não pode apagar o que a pessoa já digitou."""
+    first_access(page, server)
+    page.click(".tab[data-tab='settings']")
+    page.wait_for_function("document.querySelector('input[name=weather_city]').value === 'Campinas'")
+    page.wait_for_load_state("networkidle")
+    held = []
+    page.route("**/api/settings", lambda route: held.append(route))
+    with page.expect_request("**/api/settings"):
+        page.click(".tab[data-tab='settings']")
+    page.fill("input[name=weather_city]", "Recife")
+    with page.expect_response("**/api/settings"):
+        held[0].continue_()
+    page.wait_for_timeout(200)
+    assert page.input_value("input[name=weather_city]") == "Recife"
+
+
 def test_bluetooth_page_removes_token_from_address_bar(page, server):
     page.goto(f"{server}/configurar.html#host=192.168.0.10&port=8000&tls_port=8444&token={env.DEVICE_TOKEN}")
     assert page.input_value("#token") == env.DEVICE_TOKEN
