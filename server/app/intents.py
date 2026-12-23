@@ -36,8 +36,9 @@ def strip_accents(text: str) -> str:
 def clean(text: str) -> str:
     text = text.lower().replace("-", " ")
     text = re.sub(r"[^\w\s:,]", " ", text)
-    text = re.sub(r"\s*,\s*", ", ", text).strip(" ,")
-    return re.sub(r"\s+", " ", text).strip()
+    text = " ".join(text.split())  # junta espaços antes (evita regex lento)
+    text = re.sub(r" ?, ?", ", ", text).strip(" ,")
+    return " ".join(text.split())
 
 
 def words_to_digits(text: str) -> str:

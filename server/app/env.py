@@ -71,9 +71,11 @@ def device_token_ok(given: str | None) -> tuple[bool, bool]:
 def rotate(name: str) -> str:
     """Gera um token novo para ADMIN_TOKEN ou DEVICE_TOKEN e grava no .env."""
     global ADMIN_TOKEN, DEVICE_TOKEN
+    if name not in ("ADMIN_TOKEN", "DEVICE_TOKEN"):
+        raise ValueError("token desconhecido")
     new = secrets.token_urlsafe(16 if name == "ADMIN_TOKEN" else 12)
     text = ENV_FILE.read_text(encoding="utf-8")
-    text = re.sub(rf"^{name}=.*$", f"{name}={new}", text, flags=re.M)
+    text = re.sub(rf"^{re.escape(name)}=.*$", lambda _: f"{name}={new}", text, flags=re.M)
     ENV_FILE.write_text(text, encoding="utf-8")
     if name == "ADMIN_TOKEN":
         ADMIN_TOKEN = new

@@ -394,9 +394,10 @@ def list_local() -> list[dict]:
 
 
 def restore_local(name: str) -> dict:
-    if not LOCAL_NAME.match(name):
+    if not LOCAL_NAME.match(name) or not BACKUP_DIR.exists():
         raise BackupError("Backup não encontrado")
-    path = BACKUP_DIR / name
-    if not path.is_file() or path.resolve().parent != BACKUP_DIR.resolve():
+    # Procura o arquivo na pasta em vez de montar o caminho com o nome recebido
+    path = next((p for p in BACKUP_DIR.glob("*.json") if p.name == name and p.is_file()), None)
+    if path is None:
         raise BackupError("Backup não encontrado")
     return restore(json.loads(path.read_text(encoding="utf-8")), local=True)

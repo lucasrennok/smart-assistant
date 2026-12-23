@@ -84,8 +84,9 @@ def vosk_model():
         _vosk_model = Model(str(path))
         _vosk_error = None
         log.info("Modelo Vosk carregado: %s", path)
-    except Exception as exc:
-        _vosk_error = f"erro ao carregar Vosk: {exc}"
+    except Exception:
+        log.exception("Erro ao carregar o modelo Vosk de %s", path)
+        _vosk_error = "erro ao carregar Vosk (detalhes no log do servidor)"
     return _vosk_model
 
 

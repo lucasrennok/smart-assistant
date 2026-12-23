@@ -246,3 +246,19 @@ def test_firmware_upload_rejects_huge_file(client, auth_headers):
     r = client.post("/api/firmware", headers={**auth_headers, "Content-Type": "application/octet-stream"},
                     content=huge)
     assert r.status_code == 413
+
+
+def test_texto_com_muitos_espacos_nao_trava_o_parser():
+    from app import intents, lists
+    texto = "a" + " " * 50_000 + "e"
+    inicio = time.monotonic()
+    lists.split_items(texto + " ,")
+    intents.clean(" ," * 20_000 + "x")
+    assert time.monotonic() - inicio < 1
+    assert lists.split_items("leite, ovos e  pão") == ["leite", "ovos", "pão"]
+    assert intents.clean("Oi ,  tudo   bem ,") == "oi, tudo bem"
+
+
+def test_rotate_recusa_nome_desconhecido():
+    with pytest.raises(ValueError):
+        env.rotate("OUTRO_TOKEN")
