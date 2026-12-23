@@ -120,7 +120,8 @@ def clear(name: str, only_done=False):
 
 def split_items(text: str) -> list[str]:
     """'leite, ovos e pão' -> ['leite', 'ovos', 'pão']"""
-    parts = re.split(r",|;|\s+e\s+(?=\S)", text)
+    text = " ".join(text.split())  # junta espaços antes do split (evita regex lento)
+    parts = re.split(r",|;| e (?=\S)", text)
     return [p.strip() for p in parts if p.strip()]
 
 
