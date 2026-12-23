@@ -52,15 +52,19 @@ let started = false;
 function showOnly(id) {
   ["#login", "#first-login", "#app"].forEach((sel) => $(sel).classList.toggle("hidden", sel !== id));
 }
+// Põe o foco no primeiro campo, sem roubar de quem já começou a digitar em outro
+function focusLater(screen, field) {
+  setTimeout(() => { if (!$(screen).contains(document.activeElement)) $(field).focus(); }, 50);
+}
 function showLogin() {
   state.token = "";
   store("token");
   showOnly("#login");
-  setTimeout(() => $("#login-user").focus(), 50);
+  focusLater("#login", "#login-user");
 }
 function showFirstLogin() {
   showOnly("#first-login");
-  setTimeout(() => $("#first-new").focus(), 50);
+  focusLater("#first-login", "#first-new");
 }
 function enterApp() {
   showOnly("#app");
